@@ -1,0 +1,84 @@
+# Testing with the fake
+
+`@magickvoice/sdk/testing` ships two fakes. Neither needs network access or a real key.
+
+## In-memory: `FakeMagickVoice`
+
+Same public methods as `MagickVoice` (both implement `MagickVoiceClient`), so type your code
+against the interface and pass the fake in tests:
+
+```ts
+import type { MagickVoiceClient } from '@magickvoice/sdk';
+import { FakeMagickVoice, FAKE_IDENTITY } from '@magickvoice/sdk/testing';
+
+const fake = new FakeMagickVoice({ identity: { ...FAKE_IDENTITY, scopes: ['messaging.send'] } });
+fake.failNext('rate_limited', { retryAfter: 3 }).failNext('capability_disabled');
+
+await expect(connect(fake)).rejects.toMatchObject({ code: 'rate_limited' });
+expect(fake.calls).toEqual([{ method: 'me', options: undefined }]);
+```
+
+- `failNext(code | error, { status?, message?, retryAfter?, requestId?, details? })` queues an
+  error for the next call; it is built exactly as the real client would build it (same class,
+  status and `retryable`). The fake does not retry: a queued error is the final outcome.
+- `calls`, `setIdentity(me)`, `reset()`.
+- `new FakeMagickVoice({ apiKey })` checks the key with the real rules.
+
+## Over HTTP: `startFakeServer()`
+
+A small `node:http` server speaking the v1 API, for tests that should exercise the real client
+(headers, retries, timeouts):
+
+```ts
+import { MagickVoice } from '@magickvoice/sdk';
+import { FAKE_API_KEY, FAKE_IDENTITY, startFakeServer } from '@magickvoice/sdk/testing';
+
+const server = await startFakeServer();             // 127.0.0.1, a free port
+const mv = new MagickVoice(FAKE_API_KEY, { baseUrl: server.url });
+
+server.enqueueError('service_unavailable');         // next request: 503 envelope
+server.enqueue({ status: 200, body: FAKE_IDENTITY, delayMs: 5_000 }); // slow (timeouts)
+server.enqueue({ reset: true });                    // connection reset
+server.enqueue({ status: 502, rawBody: '<html>' }); // not the envelope
+server.enqueueError('rate_limited', { retryAfter: 2 });
+
+await mv.me();
+server.requests;   // what arrived: method, path, query, headers (lower-case), body
+server.reset();    // clear queue, requests, idempotency store
+await server.close();
+```
+
+Routes, when nothing is queued:
+
+- `GET /integrations/v1/me`: checks `Authorization: Bearer <key>` against `apiKeys` (default
+  `[FAKE_API_KEY]`; `addApiKey`, `revokeApiKey`), answers `identity` (default `FAKE_IDENTITY`
+  with the key's prefix; `setIdentity` takes a value or a function of the key), else 401
+  `unauthenticated`.
+- Test-only (`testRoutes`, default on): `GET /integrations/v1/_test/items?cursor=&limit=` (a cursor
+  list over `items`) and `POST /integrations/v1/_test/echo` (echoes the body and
+  `Idempotency-Key`; stores by key: a replay returns `Idempotent-Replayed: true`, a different body
+  is 409 `idempotency_key_reused`).
+- Anything else: 404 `not_found`.
+
+Queued responses are taken first-in first-out, optionally only by a request with a given
+`method` and `path`; they carry exactly the headers given. Routed answers carry
+`X-Request-Id: req_fake_000001`, `..._000002`, ...
+
+## Embedding: `createFakeHandler()`
+
+The same fake as a plain `(req, res)` handler, to mount inside another server (Agency's e2e
+simulator does this). `basePath` strips a mount prefix; a body a framework already parsed onto
+`req.body` is used as is.
+
+```ts
+import { createFakeHandler } from '@magickvoice/sdk/testing';
+
+const magickvoice = createFakeHandler({ basePath: '/magickvoice', apiKeys: [key] });
+http.createServer((req, res) =>
+  req.url?.startsWith('/magickvoice/') ? magickvoice(req, res) : app(req, res),
+);
+// point the client at baseUrl: 'http://simulator:3041/magickvoice'
+```
+
+It has the same controls (`enqueue`, `enqueueError`, `requests`, `reset`, ...) plus `dispose()`
+to cancel delayed answers.

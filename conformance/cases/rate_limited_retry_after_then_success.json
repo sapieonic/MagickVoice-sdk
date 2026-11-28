@@ -1,0 +1,88 @@
+{
+  "name": "rate_limited_retry_after_then_success",
+  "description": "A 429 with Retry-After: 3 is retried after exactly 3000 ms, then succeeds.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 429,
+      "headers": {
+        "x-request-id": "req_rl",
+        "retry-after": "3"
+      },
+      "body": {
+        "error": {
+          "code": "rate_limited",
+          "message": "Example rate_limited.",
+          "request_id": "req_rl"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "integration": {
+        "id": "int_01",
+        "name": "Agency link"
+      },
+      "key": {
+        "id": "key_01",
+        "prefix": "mvk_live_012345"
+      },
+      "scopes": [
+        "messaging.send",
+        "messaging.read"
+      ],
+      "account": {
+        "id": "acc_01",
+        "name": "Collections"
+      },
+      "tenant": {
+        "id": "ten_01",
+        "name": "Acme"
+      },
+      "capabilities": {
+        "integrations": true,
+        "whatsapp": true
+      }
+    },
+    "request_id": "req_ok"
+  },
+  "expect_attempts": 2,
+  "expect_delays_ms": [
+    3000
+  ]
+}

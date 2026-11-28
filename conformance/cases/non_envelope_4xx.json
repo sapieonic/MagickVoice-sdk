@@ -1,0 +1,58 @@
+{
+  "name": "non_envelope_4xx",
+  "description": "A 4xx whose body is not the envelope is APIError unexpected_response, not retried.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 400,
+      "headers": {
+        "x-request-id": "req_ne4"
+      },
+      "raw_body": "<html>Bad Request</html>"
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "APIError",
+      "code": "unexpected_response",
+      "status": 400,
+      "retryable": false,
+      "request_id": "req_ne4"
+    }
+  },
+  "expect_attempts": 1
+}

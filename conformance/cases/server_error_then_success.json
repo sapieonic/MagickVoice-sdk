@@ -1,0 +1,87 @@
+{
+  "name": "server_error_then_success",
+  "description": "A 500 is retried with full-jitter backoff (random 0.5: 250 ms), then succeeds.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 500,
+      "headers": {
+        "x-request-id": "req_500"
+      },
+      "body": {
+        "error": {
+          "code": "internal_error",
+          "message": "Example internal_error.",
+          "request_id": "req_500"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "integration": {
+        "id": "int_01",
+        "name": "Agency link"
+      },
+      "key": {
+        "id": "key_01",
+        "prefix": "mvk_live_012345"
+      },
+      "scopes": [
+        "messaging.send",
+        "messaging.read"
+      ],
+      "account": {
+        "id": "acc_01",
+        "name": "Collections"
+      },
+      "tenant": {
+        "id": "ten_01",
+        "name": "Acme"
+      },
+      "capabilities": {
+        "integrations": true,
+        "whatsapp": true
+      }
+    },
+    "request_id": "req_ok"
+  },
+  "expect_attempts": 2,
+  "expect_delays_ms": [
+    250
+  ]
+}

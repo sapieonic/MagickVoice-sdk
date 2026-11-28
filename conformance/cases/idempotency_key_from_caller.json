@@ -1,0 +1,53 @@
+{
+  "name": "idempotency_key_from_caller",
+  "description": "A caller's Idempotency-Key is sent as given on every attempt.",
+  "request": {
+    "method": "post_test_echo",
+    "body": {},
+    "options": {
+      "idempotency_key": "order-42"
+    }
+  },
+  "server": [
+    {
+      "status": 429,
+      "headers": {
+        "x-request-id": "req_i2",
+        "retry-after": "1"
+      },
+      "body": {
+        "error": {
+          "code": "rate_limited",
+          "message": "Example rate_limited.",
+          "request_id": "req_i2"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_echo"
+      },
+      "body": {
+        "ok": true
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "ok": true
+    }
+  },
+  "expect_attempts": 2,
+  "expect_delays_ms": [
+    1000
+  ],
+  "expect_requests": {
+    "equal": {
+      "idempotency-key": "order-42"
+    },
+    "same_across_attempts": [
+      "idempotency-key"
+    ]
+  }
+}

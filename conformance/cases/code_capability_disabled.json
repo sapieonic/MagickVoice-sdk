@@ -1,0 +1,66 @@
+{
+  "name": "code_capability_disabled",
+  "description": "403 capability_disabled maps to PermissionDeniedError, not retryable: one attempt even with the default retries.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 403,
+      "headers": {
+        "x-request-id": "req_capability_disabled"
+      },
+      "body": {
+        "error": {
+          "code": "capability_disabled",
+          "message": "Example capability_disabled.",
+          "request_id": "req_capability_disabled"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "PermissionDeniedError",
+      "code": "capability_disabled",
+      "status": 403,
+      "retryable": false,
+      "retry_after": null,
+      "request_id": "req_capability_disabled"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

@@ -1,0 +1,33 @@
+{
+  "name": "unknown_code_5xx",
+  "description": "An unknown code on a 5xx is a retryable APIError.",
+  "request": {
+    "method": "me"
+  },
+  "client_options": {
+    "max_retries": 0
+  },
+  "server": {
+    "status": 502,
+    "headers": {
+      "x-request-id": "req_u5"
+    },
+    "body": {
+      "error": {
+        "code": "upstream_hiccup",
+        "message": "Example upstream_hiccup.",
+        "request_id": "req_u5"
+      }
+    }
+  },
+  "expect": {
+    "error": {
+      "class": "APIError",
+      "code": "upstream_hiccup",
+      "status": 502,
+      "retryable": true,
+      "request_id": "req_u5"
+    }
+  },
+  "expect_attempts": 1
+}

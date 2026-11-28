@@ -1,0 +1,23 @@
+{
+  "name": "connection_reset",
+  "description": "A connection reset with no response is APIConnectionError (code connection_error, no status, retryable).",
+  "request": {
+    "method": "me"
+  },
+  "client_options": {
+    "max_retries": 0
+  },
+  "server": {
+    "reset": true
+  },
+  "expect": {
+    "error": {
+      "class": "APIConnectionError",
+      "code": "connection_error",
+      "status": null,
+      "retryable": true,
+      "request_id": null
+    }
+  },
+  "expect_attempts": 1
+}

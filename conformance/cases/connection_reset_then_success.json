@@ -1,0 +1,76 @@
+{
+  "name": "connection_reset_then_success",
+  "description": "A reset connection is retried, and the retry succeeds.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "reset": true
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "integration": {
+        "id": "int_01",
+        "name": "Agency link"
+      },
+      "key": {
+        "id": "key_01",
+        "prefix": "mvk_live_012345"
+      },
+      "scopes": [
+        "messaging.send",
+        "messaging.read"
+      ],
+      "account": {
+        "id": "acc_01",
+        "name": "Collections"
+      },
+      "tenant": {
+        "id": "ten_01",
+        "name": "Acme"
+      },
+      "capabilities": {
+        "integrations": true,
+        "whatsapp": true
+      }
+    }
+  },
+  "expect_attempts": 2,
+  "expect_delays_ms": [
+    250
+  ]
+}

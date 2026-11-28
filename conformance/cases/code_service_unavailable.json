@@ -1,0 +1,35 @@
+{
+  "name": "code_service_unavailable",
+  "description": "503 service_unavailable maps to APIError, retryable; with max_retries 0 it is thrown after one attempt.",
+  "request": {
+    "method": "me"
+  },
+  "client_options": {
+    "max_retries": 0
+  },
+  "server": {
+    "status": 503,
+    "headers": {
+      "x-request-id": "req_service_unavailable"
+    },
+    "body": {
+      "error": {
+        "code": "service_unavailable",
+        "message": "Example service_unavailable.",
+        "request_id": "req_service_unavailable"
+      }
+    }
+  },
+  "expect": {
+    "error": {
+      "class": "APIError",
+      "code": "service_unavailable",
+      "status": 503,
+      "retryable": true,
+      "request_id": "req_service_unavailable",
+      "retry_after": null
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

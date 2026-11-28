@@ -1,0 +1,66 @@
+{
+  "name": "code_unauthenticated",
+  "description": "401 unauthenticated maps to AuthenticationError, not retryable: one attempt even with the default retries.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 401,
+      "headers": {
+        "x-request-id": "req_unauthenticated"
+      },
+      "body": {
+        "error": {
+          "code": "unauthenticated",
+          "message": "Example unauthenticated.",
+          "request_id": "req_unauthenticated"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "AuthenticationError",
+      "code": "unauthenticated",
+      "status": 401,
+      "retryable": false,
+      "retry_after": null,
+      "request_id": "req_unauthenticated"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

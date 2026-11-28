@@ -1,0 +1,185 @@
+// Runs every language-neutral case in conformance/cases against startFakeServer().
+// The format and the runner rules are in conformance/README.md; Python follows the same rules.
+import { readFileSync, readdirSync } from 'node:fs';
+import { Ajv2020 } from 'ajv/dist/2020.js';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { MagickVoice, MagickVoiceError } from '../src/index.js';
+import type { RequestOptions } from '../src/index.js';
+import { FAKE_API_KEY, startFakeServer } from '../src/testing/index.js';
+import type { FakeServer, RecordedRequest, ScriptedResponse } from '../src/testing/index.js';
+
+interface CaseResponse {
+  status?: number;
+  headers?: Record<string, string>;
+  body?: unknown;
+  raw_body?: string;
+  delay_ms?: number;
+  reset?: boolean;
+}
+interface CaseOptions {
+  idempotency_key?: string;
+  timeout_ms?: number;
+  max_retries?: number;
+}
+interface ConformanceCase {
+  name: string;
+  description: string;
+  request: { method: 'me' | 'post_test_echo'; body?: unknown; options?: CaseOptions };
+  client_options?: { api_key?: string; timeout_ms?: number; max_retries?: number };
+  server: CaseResponse | CaseResponse[];
+  expect:
+    | { result: unknown; request_id?: string | null }
+    | {
+        error: {
+          class: string;
+          code: string;
+          status: number | null;
+          retryable: boolean;
+          retry_after?: number | null;
+          request_id?: string | null;
+          details?: Record<string, unknown> | null;
+        };
+      };
+  expect_attempts?: number;
+  expect_delays_ms?: number[];
+  expect_requests?: {
+    present?: string[];
+    absent?: string[];
+    equal?: Record<string, string>;
+    match?: Record<string, string>;
+    same_across_attempts?: string[];
+    body_same_across_attempts?: boolean;
+  };
+}
+
+const ROOT = new URL('../../../conformance/', import.meta.url);
+const schema = JSON.parse(readFileSync(new URL('case.schema.json', ROOT), 'utf8')) as object;
+const files = readdirSync(new URL('cases/', ROOT))
+  .filter((f) => f.endsWith('.json'))
+  .sort();
+const cases = files.map((file) => ({
+  file,
+  data: JSON.parse(readFileSync(new URL(`cases/${file}`, ROOT), 'utf8')) as ConformanceCase,
+}));
+
+/** The fixed jitter source every runner uses, so backoff waits are exact. */
+const RANDOM = 0.5;
+
+function toScripted(r: CaseResponse): ScriptedResponse {
+  return {
+    ...(r.status === undefined ? {} : { status: r.status }),
+    ...(r.headers === undefined ? {} : { headers: r.headers }),
+    ...(r.body === undefined ? {} : { body: r.body }),
+    ...(r.raw_body === undefined ? {} : { rawBody: r.raw_body }),
+    ...(r.delay_ms === undefined ? {} : { delayMs: r.delay_ms }),
+    ...(r.reset === undefined ? {} : { reset: r.reset }),
+  };
+}
+
+function toRequestOptions(o: CaseOptions | undefined): RequestOptions {
+  return {
+    ...(o?.idempotency_key === undefined ? {} : { idempotencyKey: o.idempotency_key }),
+    ...(o?.timeout_ms === undefined ? {} : { timeoutMs: o.timeout_ms }),
+    ...(o?.max_retries === undefined ? {} : { maxRetries: o.max_retries }),
+  };
+}
+
+let server: FakeServer;
+beforeAll(async () => {
+  server = await startFakeServer();
+});
+afterAll(async () => {
+  await server.close();
+});
+
+describe('conformance case files', () => {
+  const ajv = new Ajv2020({ allErrors: true, strict: true, strictRequired: false });
+  const validate = ajv.compile(schema);
+
+  it('there are cases', () => {
+    expect(cases.length).toBeGreaterThanOrEqual(30);
+  });
+
+  it.each(cases)('$file matches case.schema.json and its name', ({ file, data }) => {
+    const valid = validate(data);
+    expect(validate.errors ?? [], file).toEqual([]);
+    expect(valid).toBe(true);
+    expect(`${data.name}.json`).toBe(file);
+  });
+});
+
+describe('conformance', () => {
+  it.each(cases)('$data.name', async ({ data: c }) => {
+    server.reset();
+    const steps = Array.isArray(c.server) ? c.server : [c.server];
+    server.enqueue(...steps.map(toScripted));
+
+    const delays: number[] = [];
+    const mv = new MagickVoice(c.client_options?.api_key ?? FAKE_API_KEY, {
+      baseUrl: server.url,
+      ...(c.client_options?.timeout_ms === undefined ? {} : { timeoutMs: c.client_options.timeout_ms }),
+      ...(c.client_options?.max_retries === undefined ? {} : { maxRetries: c.client_options.max_retries }),
+      sleep: async (ms) => {
+        delays.push(ms);
+      },
+      random: () => RANDOM,
+    });
+    const options = toRequestOptions(c.request.options);
+
+    let result: { data: unknown; requestId: string | null } | undefined;
+    let error: unknown;
+    try {
+      if (c.request.method === 'me') {
+        const me = await mv.me(options);
+        result = { data: me, requestId: me.requestId };
+      } else {
+        const res = await mv._request(
+          { method: 'POST', path: '/integrations/v1/_test/echo', body: c.request.body ?? {} },
+          options,
+        );
+        result = { data: res.data, requestId: res.requestId };
+      }
+    } catch (err) {
+      error = err;
+    }
+
+    if ('result' in c.expect) {
+      expect(error, 'expected a result, got an error').toBeUndefined();
+      expect(result!.data).toEqual(c.expect.result);
+      if (c.expect.request_id !== undefined) expect(result!.requestId).toBe(c.expect.request_id);
+    } else {
+      const want = c.expect.error;
+      expect(result, 'expected an error, got a result').toBeUndefined();
+      expect(error).toBeInstanceOf(MagickVoiceError);
+      const got = error as MagickVoiceError;
+      expect(got.constructor.name).toBe(want.class);
+      expect(got.name).toBe(want.class);
+      expect(got.code).toBe(want.code);
+      expect(got.status).toBe(want.status);
+      expect(got.retryable).toBe(want.retryable);
+      if (want.retry_after !== undefined) expect(got.retryAfter).toBe(want.retry_after);
+      if (want.request_id !== undefined) expect(got.requestId).toBe(want.request_id);
+      if (want.details !== undefined) expect(got.details).toEqual(want.details);
+    }
+
+    const requests: RecordedRequest[] = server.requests;
+    if (c.expect_attempts !== undefined) expect(requests).toHaveLength(c.expect_attempts);
+    if (c.expect_delays_ms !== undefined) expect(delays).toEqual(c.expect_delays_ms);
+    const checks = c.expect_requests;
+    if (checks) {
+      expect(requests.length).toBeGreaterThan(0);
+      for (const req of requests) {
+        for (const name of checks.present ?? []) expect(req.headers[name], name).toBeDefined();
+        for (const name of checks.absent ?? []) expect(req.headers[name], name).toBeUndefined();
+        for (const [name, value] of Object.entries(checks.equal ?? {})) expect(req.headers[name], name).toBe(value);
+        for (const [name, pattern] of Object.entries(checks.match ?? {})) expect(req.headers[name], name).toMatch(new RegExp(pattern));
+      }
+      for (const name of checks.same_across_attempts ?? []) {
+        const values = new Set(requests.map((r) => r.headers[name]));
+        expect(values.size, `${name} identical on every attempt`).toBe(1);
+        expect([...values][0], name).toBeDefined();
+      }
+      if (checks.body_same_across_attempts) expect(new Set(requests.map((r) => r.body)).size).toBe(1);
+    }
+  });
+});

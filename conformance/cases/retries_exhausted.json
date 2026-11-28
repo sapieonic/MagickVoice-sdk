@@ -1,0 +1,94 @@
+{
+  "name": "retries_exhausted",
+  "description": "Default max_retries 2: three attempts, backoff 250 then 500 ms, the last error is thrown.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 500,
+      "headers": {
+        "x-request-id": "req_a"
+      },
+      "body": {
+        "error": {
+          "code": "internal_error",
+          "message": "Example internal_error.",
+          "request_id": "req_a"
+        }
+      }
+    },
+    {
+      "status": 503,
+      "headers": {
+        "x-request-id": "req_b"
+      },
+      "body": {
+        "error": {
+          "code": "service_unavailable",
+          "message": "Example service_unavailable.",
+          "request_id": "req_b"
+        }
+      }
+    },
+    {
+      "status": 500,
+      "headers": {
+        "x-request-id": "req_c"
+      },
+      "body": {
+        "error": {
+          "code": "internal_error",
+          "message": "Example internal_error.",
+          "request_id": "req_c"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "APIError",
+      "code": "internal_error",
+      "status": 500,
+      "retryable": true,
+      "request_id": "req_c"
+    }
+  },
+  "expect_attempts": 3,
+  "expect_delays_ms": [
+    250,
+    500
+  ]
+}

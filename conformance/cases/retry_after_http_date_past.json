@@ -1,0 +1,87 @@
+{
+  "name": "retry_after_http_date_past",
+  "description": "Retry-After as an HTTP date in the past means retry at once (0 ms).",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 503,
+      "headers": {
+        "x-request-id": "req_d",
+        "retry-after": "Wed, 21 Oct 2015 07:28:00 GMT"
+      },
+      "body": {
+        "error": {
+          "code": "service_unavailable",
+          "message": "Example service_unavailable.",
+          "request_id": "req_d"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "integration": {
+        "id": "int_01",
+        "name": "Agency link"
+      },
+      "key": {
+        "id": "key_01",
+        "prefix": "mvk_live_012345"
+      },
+      "scopes": [
+        "messaging.send",
+        "messaging.read"
+      ],
+      "account": {
+        "id": "acc_01",
+        "name": "Collections"
+      },
+      "tenant": {
+        "id": "ten_01",
+        "name": "Acme"
+      },
+      "capabilities": {
+        "integrations": true,
+        "whatsapp": true
+      }
+    }
+  },
+  "expect_attempts": 2,
+  "expect_delays_ms": [
+    0
+  ]
+}

@@ -1,0 +1,45 @@
+{
+  "name": "idempotency_replay_from_fake",
+  "description": "The fake's echo route stores by Idempotency-Key: a 503 then the stored success, the key unchanged.",
+  "request": {
+    "method": "post_test_echo",
+    "body": {
+      "n": 1
+    },
+    "options": {
+      "idempotency_key": "replay-1"
+    }
+  },
+  "server": [
+    {
+      "status": 503,
+      "headers": {
+        "x-request-id": "req_i3"
+      },
+      "body": {
+        "error": {
+          "code": "service_unavailable",
+          "message": "Example service_unavailable.",
+          "request_id": "req_i3"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "received": {
+        "n": 1
+      },
+      "idempotency_key": "replay-1"
+    }
+  },
+  "expect_attempts": 2,
+  "expect_delays_ms": [
+    250
+  ],
+  "expect_requests": {
+    "equal": {
+      "idempotency-key": "replay-1"
+    }
+  }
+}

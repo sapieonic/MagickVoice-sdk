@@ -1,0 +1,27 @@
+{
+  "name": "non_envelope_429",
+  "description": "A 429 whose body is not the envelope is unexpected_response and retryable.",
+  "request": {
+    "method": "me"
+  },
+  "client_options": {
+    "max_retries": 0
+  },
+  "server": {
+    "status": 429,
+    "headers": {
+      "x-request-id": "req_ne429"
+    },
+    "raw_body": "slow down"
+  },
+  "expect": {
+    "error": {
+      "class": "APIError",
+      "code": "unexpected_response",
+      "status": 429,
+      "retryable": true,
+      "request_id": "req_ne429"
+    }
+  },
+  "expect_attempts": 1
+}

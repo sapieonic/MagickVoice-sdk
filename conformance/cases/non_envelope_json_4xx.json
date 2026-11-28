@@ -1,0 +1,60 @@
+{
+  "name": "non_envelope_json_4xx",
+  "description": "JSON that is not the envelope (no error.code) is also unexpected_response.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 401,
+      "headers": {
+        "x-request-id": "req_nej"
+      },
+      "body": {
+        "message": "Unauthorized"
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "APIError",
+      "code": "unexpected_response",
+      "status": 401,
+      "retryable": false,
+      "request_id": "req_nej"
+    }
+  },
+  "expect_attempts": 1
+}

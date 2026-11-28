@@ -28,8 +28,35 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
-        /** @enum {string} */
+        /**
+         * @description A scope an integration key can hold.
+         * @enum {string}
+         */
         Scope: "messaging.send" | "messaging.read" | "automations.trigger" | "events.read";
+        /**
+         * @description The closed list of v1 error codes. Core errors are never passed through.
+         * @enum {string}
+         */
+        ErrorCode: "invalid_request" | "unauthenticated" | "insufficient_credits" | "permission_denied" | "capability_disabled" | "not_found" | "conflict" | "idempotency_key_reused" | "validation_failed" | "rate_limited" | "internal_error" | "service_unavailable";
+        /** @description Every v1 error response. */
+        ErrorEnvelope: {
+            error: {
+                /**
+                 * @description The closed list of v1 error codes. Core errors are never passed through.
+                 * @enum {string}
+                 */
+                code: "invalid_request" | "unauthenticated" | "insufficient_credits" | "permission_denied" | "capability_disabled" | "not_found" | "conflict" | "idempotency_key_reused" | "validation_failed" | "rate_limited" | "internal_error" | "service_unavailable";
+                /** @description Human-readable. Do not branch on it; branch on code. */
+                message: string;
+                /** @description The X-Request-Id of this response; quote it to support. */
+                request_id: string;
+                /** @description Structured detail for some codes. */
+                details?: {
+                    [key: string]: unknown;
+                };
+            };
+        };
+        /** @description Who this integration key is. */
         Me: {
             integration: {
                 id: string;
@@ -40,7 +67,7 @@ export interface components {
                 /** @description The first characters of the key, e.g. mvk_live_3fa9c1 */
                 prefix: string;
             };
-            scopes: components["schemas"]["Scope"][];
+            scopes: ("messaging.send" | "messaging.read" | "automations.trigger" | "events.read")[];
             account: {
                 id: string;
                 name: string;
@@ -49,29 +76,15 @@ export interface components {
                 id: string;
                 name: string;
             };
-            /** @description The account's effective governance capabilities, name to on/off. */
+            /** @description The account's effective governance capabilities, catalog key (e.g. messaging.whatsapp) to on/off. */
             capabilities: {
                 [key: string]: boolean;
             };
         };
-        /**
-         * @description The closed list of v1 error codes. Core errors are never passed through.
-         * @enum {string}
-         */
-        ErrorCode: "invalid_request" | "unauthenticated" | "insufficient_credits" | "permission_denied" | "capability_disabled" | "not_found" | "conflict" | "idempotency_key_reused" | "validation_failed" | "rate_limited" | "internal_error" | "service_unavailable";
-        ErrorEnvelope: {
-            error: {
-                code: components["schemas"]["ErrorCode"];
-                message: string;
-                request_id: string;
-                details?: {
-                    [key: string]: unknown;
-                };
-            };
-        };
-        /** @description Every v1 list returns this shape; next_cursor is null on the last page. */
+        /** @description Every v1 list returns this shape. */
         Page: {
             data: unknown[];
+            /** @description Opaque. Null on the last page. */
             next_cursor: string | null;
         };
     };
@@ -79,17 +92,18 @@ export interface components {
         /** @description An error in the v1 envelope. */
         Error: {
             headers: {
+                "X-Request-Id": components["headers"]["XRequestId"];
                 [name: string]: unknown;
             };
             content: {
                 "application/json": components["schemas"]["ErrorEnvelope"];
             };
         };
-        /** @description The key's own rate limit was hit. */
+        /** @description The key's own rate limit (or, for a key that does not verify, the per-IP limit) was hit. code is rate_limited. */
         RateLimited: {
             headers: {
-                /** @description Seconds to wait before trying again. */
-                "Retry-After"?: number;
+                "X-Request-Id": components["headers"]["XRequestId"];
+                "Retry-After": components["headers"]["RetryAfter"];
                 [name: string]: unknown;
             };
             content: {
@@ -97,9 +111,23 @@ export interface components {
             };
         };
     };
-    parameters: never;
+    parameters: {
+        /** @description Required on every POST. 1 to 255 printable ASCII characters, unique per intended operation. A retry with the same key and the same request replays the stored response (header Idempotent-Replayed: true) for 24 hours; the same key with a different request is 409 idempotency_key_reused; one still in flight is 409 conflict. Keys are scoped to the API key. */
+        IdempotencyKey: string;
+        /** @description Opaque. Pass back a next_cursor exactly as it was returned. */
+        Cursor: string;
+        /** @description Page size. */
+        Limit: number;
+    };
     requestBodies: never;
-    headers: never;
+    headers: {
+        /** @description The request id. Every v1 response carries it; errors repeat it as error.request_id. */
+        XRequestId: string;
+        /** @description Seconds to wait before trying again. */
+        RetryAfter: number;
+        /** @description Present and "true" when this response is a stored replay of an earlier request with the same Idempotency-Key. */
+        IdempotentReplayed: "true";
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -116,7 +144,7 @@ export interface operations {
             /** @description The key verified. */
             200: {
                 headers: {
-                    "X-Request-Id"?: string;
+                    "X-Request-Id": components["headers"]["XRequestId"];
                     [name: string]: unknown;
                 };
                 content: {

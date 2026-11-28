@@ -1,137 +1,265 @@
+# GENERATED — do not edit by hand.
+# Source: src/integrations/v1/schemas.ts. Regenerate with `npm run openapi:integrations`.
+# Inside v1, changes are additive only; CI fails on a removal (scripts/check-openapi-breaking.mjs).
 openapi: 3.1.0
 info:
   title: MagickVoice Integrations API
-  version: 1.0.0-draft.1
-  description: >
-    DRAFT written from the phase 1 brief, ahead of Master's generated spec. When Master commits
-    openapi/integrations-v1.yaml (generated from its v1 Zod schemas), that file replaces this one.
-    Additive changes only inside v1.
+  version: 1.0.0
+  description: The API an integration key calls. Tenant and account come from the key; there are no tenant or account headers. Every error is the ErrorEnvelope with a code from the closed ErrorCode list; Core errors are never passed through. Lists are cursor-paginated (Page). Additive changes only inside v1.
 servers:
   - url: https://api.magickvoice.com
 security:
   - integrationKey: []
-paths:
-  /integrations/v1/me:
-    get:
-      operationId: getMe
-      summary: Who this integration key is
-      description: >
-        The integration, the key, its scopes, the account and tenant the key acts on, and the
-        account's effective capabilities. Tenant and account come from the key; there are no
-        tenant or account headers.
-      responses:
-        '200':
-          description: The key verified.
-          headers:
-            X-Request-Id:
-              schema: { type: string }
-          content:
-            application/json:
-              schema: { $ref: '#/components/schemas/Me' }
-        '401': { $ref: '#/components/responses/Error' }
-        '403': { $ref: '#/components/responses/Error' }
-        '429': { $ref: '#/components/responses/RateLimited' }
-        '500': { $ref: '#/components/responses/Error' }
-        '503': { $ref: '#/components/responses/Error' }
 components:
   securitySchemes:
     integrationKey:
       type: http
       scheme: bearer
-      description: 'An integration key: mvk_live_ followed by 40 lowercase hex characters.'
+      description: "An integration key: mvk_live_ followed by 40 lowercase hex characters. Accepted on /integrations/v1 only."
+  headers:
+    XRequestId:
+      description: The request id. Every v1 response carries it; errors repeat it as error.request_id.
+      schema:
+        type: string
+    RetryAfter:
+      description: Seconds to wait before trying again.
+      schema:
+        type: integer
+        minimum: 0
+    IdempotentReplayed:
+      description: Present and "true" when this response is a stored replay of an earlier request with the same Idempotency-Key.
+      schema:
+        type: string
+        enum:
+          - "true"
+  parameters:
+    IdempotencyKey:
+      name: Idempotency-Key
+      in: header
+      required: true
+      description: "Required on every POST. 1 to 255 printable ASCII characters, unique per intended operation. A retry with the same key and the same request replays the stored response (header Idempotent-Replayed: true) for 24 hours; the same key with a different request is 409 idempotency_key_reused; one still in flight is 409 conflict. Keys are scoped to the API key."
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 255
+        pattern: ^[\x20-\x7E]+$
+    Cursor:
+      name: cursor
+      in: query
+      required: false
+      description: Opaque. Pass back a next_cursor exactly as it was returned.
+      schema:
+        type: string
+    Limit:
+      name: limit
+      in: query
+      required: false
+      description: Page size.
+      schema:
+        type: integer
+        minimum: 1
+        maximum: 100
+        default: 25
   responses:
     Error:
       description: An error in the v1 envelope.
-      content:
-        application/json:
-          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
-    RateLimited:
-      description: The key's own rate limit was hit.
       headers:
-        Retry-After:
-          description: Seconds to wait before trying again.
-          schema: { type: integer, minimum: 0 }
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
       content:
         application/json:
-          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
+    RateLimited:
+      description: The key's own rate limit (or, for a key that does not verify, the per-IP limit) was hit. code is rate_limited.
+      headers:
+        X-Request-Id:
+          $ref: "#/components/headers/XRequestId"
+        Retry-After:
+          $ref: "#/components/headers/RetryAfter"
+      content:
+        application/json:
+          schema:
+            $ref: "#/components/schemas/ErrorEnvelope"
   schemas:
     Scope:
       type: string
-      enum: [messaging.send, messaging.read, automations.trigger, events.read]
-    Me:
-      type: object
-      additionalProperties: false
-      required: [integration, key, scopes, account, tenant, capabilities]
-      properties:
-        integration:
-          type: object
-          additionalProperties: false
-          required: [id, name]
-          properties:
-            id: { type: string }
-            name: { type: string }
-        key:
-          type: object
-          additionalProperties: false
-          required: [id, prefix]
-          properties:
-            id: { type: string }
-            prefix: { type: string, description: 'The first characters of the key, e.g. mvk_live_3fa9c1' }
-        scopes:
-          type: array
-          items: { $ref: '#/components/schemas/Scope' }
-        account:
-          type: object
-          additionalProperties: false
-          required: [id, name]
-          properties:
-            id: { type: string }
-            name: { type: string }
-        tenant:
-          type: object
-          additionalProperties: false
-          required: [id, name]
-          properties:
-            id: { type: string }
-            name: { type: string }
-        capabilities:
-          type: object
-          description: The account's effective governance capabilities, name to on/off.
-          additionalProperties: { type: boolean }
+      enum:
+        - messaging.send
+        - messaging.read
+        - automations.trigger
+        - events.read
+      description: A scope an integration key can hold.
     ErrorCode:
       type: string
-      description: The closed list of v1 error codes. Core errors are never passed through.
       enum:
-        - invalid_request          # 400
-        - unauthenticated          # 401: missing, malformed, unknown, revoked or disabled key
-        - insufficient_credits     # 402
-        - permission_denied        # 403: the key lacks a scope or the role lacks a permission
-        - capability_disabled      # 403: the integrations capability (or another) is off
-        - not_found                # 404
-        - conflict                 # 409
-        - idempotency_key_reused   # 409/422: same Idempotency-Key, different request
-        - validation_failed        # 422
-        - rate_limited             # 429, with Retry-After
-        - internal_error           # 500
-        - service_unavailable      # 503
+        - invalid_request
+        - unauthenticated
+        - insufficient_credits
+        - permission_denied
+        - capability_disabled
+        - not_found
+        - conflict
+        - idempotency_key_reused
+        - validation_failed
+        - rate_limited
+        - internal_error
+        - service_unavailable
+      description: The closed list of v1 error codes. Core errors are never passed through.
     ErrorEnvelope:
       type: object
-      additionalProperties: false
-      required: [error]
       properties:
         error:
           type: object
-          additionalProperties: false
-          required: [code, message, request_id]
           properties:
-            code: { $ref: '#/components/schemas/ErrorCode' }
-            message: { type: string }
-            request_id: { type: string }
-            details: { type: object, additionalProperties: true }
-    Page:
-      description: Every v1 list returns this shape; next_cursor is null on the last page.
+            code:
+              type: string
+              enum:
+                - invalid_request
+                - unauthenticated
+                - insufficient_credits
+                - permission_denied
+                - capability_disabled
+                - not_found
+                - conflict
+                - idempotency_key_reused
+                - validation_failed
+                - rate_limited
+                - internal_error
+                - service_unavailable
+              description: The closed list of v1 error codes. Core errors are never passed through.
+            message:
+              type: string
+              description: Human-readable. Do not branch on it; branch on code.
+            request_id:
+              type: string
+              description: The X-Request-Id of this response; quote it to support.
+            details:
+              type: object
+              additionalProperties: {}
+              description: Structured detail for some codes.
+          required:
+            - code
+            - message
+            - request_id
+          additionalProperties: false
+      required:
+        - error
+      additionalProperties: false
+      description: Every v1 error response.
+    Me:
       type: object
-      required: [data, next_cursor]
       properties:
-        data: { type: array, items: {} }
-        next_cursor: { type: [string, 'null'] }
+        integration:
+          type: object
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+          required:
+            - id
+            - name
+          additionalProperties: false
+        key:
+          type: object
+          properties:
+            id:
+              type: string
+            prefix:
+              type: string
+              description: The first characters of the key, e.g. mvk_live_3fa9c1
+          required:
+            - id
+            - prefix
+          additionalProperties: false
+        scopes:
+          type: array
+          items:
+            type: string
+            enum:
+              - messaging.send
+              - messaging.read
+              - automations.trigger
+              - events.read
+            description: A scope an integration key can hold.
+        account:
+          type: object
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+          required:
+            - id
+            - name
+          additionalProperties: false
+        tenant:
+          type: object
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+          required:
+            - id
+            - name
+          additionalProperties: false
+        capabilities:
+          type: object
+          additionalProperties:
+            type: boolean
+          description: The account's effective governance capabilities, catalog key (e.g. messaging.whatsapp) to on/off.
+      required:
+        - integration
+        - key
+        - scopes
+        - account
+        - tenant
+        - capabilities
+      additionalProperties: false
+      description: Who this integration key is.
+    Page:
+      type: object
+      properties:
+        data:
+          type: array
+          items: {}
+        next_cursor:
+          type:
+            - string
+            - "null"
+          description: Opaque. Null on the last page.
+      required:
+        - data
+        - next_cursor
+      additionalProperties: false
+      description: Every v1 list returns this shape.
+paths:
+  /integrations/v1/me:
+    get:
+      operationId: getMe
+      summary: Who this integration key is
+      description: The integration, the key, its scopes, the account and tenant the key acts on, and the account's effective capabilities. Tenant and account come from the key; there are no tenant or account headers.
+      security:
+        - integrationKey: []
+      responses:
+        "200":
+          description: The key verified.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Me"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"

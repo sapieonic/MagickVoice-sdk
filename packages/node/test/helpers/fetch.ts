@@ -10,7 +10,8 @@ export function stubFetch(steps: Step[]): StubFetch {
   const calls: StubFetch['calls'] = [];
   const queue = [...steps];
   const impl = async (input: string | URL | Request, init: RequestInit = {}): Promise<Response> => {
-    calls.push({ url: String(input), init });
+    // Snapshot the headers: the client may reuse one object across attempts.
+    calls.push({ url: String(input), init: { ...init, headers: { ...(init.headers as Record<string, string>) } } });
     const step = queue.shift();
     if (step === undefined) throw new Error('stubFetch: no more steps');
     if (step instanceof Error) throw step;

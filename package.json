@@ -1,0 +1,22 @@
+{
+  "name": "magickvoice-sdk",
+  "private": true,
+  "description": "MagickVoice SDKs (Node.js now; Python later) and their shared conformance cases.",
+  "license": "UNLICENSED",
+  "workspaces": [
+    "packages/node"
+  ],
+  "engines": {
+    "node": ">=20"
+  },
+  "scripts": {
+    "generate": "npm run generate --workspace @magickvoice/sdk",
+    "check:generated": "npm run check:generated --workspace @magickvoice/sdk",
+    "lint": "npm run lint --workspace @magickvoice/sdk",
+    "typecheck": "npm run typecheck --workspace @magickvoice/sdk",
+    "test": "npm run test --workspace @magickvoice/sdk",
+    "build": "npm run build --workspace @magickvoice/sdk",
+    "check:dist": "npm run check:dist --workspace @magickvoice/sdk",
+    "conformance": "npm run conformance --workspace @magickvoice/sdk"
+  }
+}

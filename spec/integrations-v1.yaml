@@ -1,0 +1,137 @@
+openapi: 3.1.0
+info:
+  title: MagickVoice Integrations API
+  version: 1.0.0-draft.1
+  description: >
+    DRAFT written from the phase 1 brief, ahead of Master's generated spec. When Master commits
+    openapi/integrations-v1.yaml (generated from its v1 Zod schemas), that file replaces this one.
+    Additive changes only inside v1.
+servers:
+  - url: https://api.magickvoice.com
+security:
+  - integrationKey: []
+paths:
+  /integrations/v1/me:
+    get:
+      operationId: getMe
+      summary: Who this integration key is
+      description: >
+        The integration, the key, its scopes, the account and tenant the key acts on, and the
+        account's effective capabilities. Tenant and account come from the key; there are no
+        tenant or account headers.
+      responses:
+        '200':
+          description: The key verified.
+          headers:
+            X-Request-Id:
+              schema: { type: string }
+          content:
+            application/json:
+              schema: { $ref: '#/components/schemas/Me' }
+        '401': { $ref: '#/components/responses/Error' }
+        '403': { $ref: '#/components/responses/Error' }
+        '429': { $ref: '#/components/responses/RateLimited' }
+        '500': { $ref: '#/components/responses/Error' }
+        '503': { $ref: '#/components/responses/Error' }
+components:
+  securitySchemes:
+    integrationKey:
+      type: http
+      scheme: bearer
+      description: 'An integration key: mvk_live_ followed by 40 lowercase hex characters.'
+  responses:
+    Error:
+      description: An error in the v1 envelope.
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+    RateLimited:
+      description: The key's own rate limit was hit.
+      headers:
+        Retry-After:
+          description: Seconds to wait before trying again.
+          schema: { type: integer, minimum: 0 }
+      content:
+        application/json:
+          schema: { $ref: '#/components/schemas/ErrorEnvelope' }
+  schemas:
+    Scope:
+      type: string
+      enum: [messaging.send, messaging.read, automations.trigger, events.read]
+    Me:
+      type: object
+      additionalProperties: false
+      required: [integration, key, scopes, account, tenant, capabilities]
+      properties:
+        integration:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id: { type: string }
+            name: { type: string }
+        key:
+          type: object
+          additionalProperties: false
+          required: [id, prefix]
+          properties:
+            id: { type: string }
+            prefix: { type: string, description: 'The first characters of the key, e.g. mvk_live_3fa9c1' }
+        scopes:
+          type: array
+          items: { $ref: '#/components/schemas/Scope' }
+        account:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id: { type: string }
+            name: { type: string }
+        tenant:
+          type: object
+          additionalProperties: false
+          required: [id, name]
+          properties:
+            id: { type: string }
+            name: { type: string }
+        capabilities:
+          type: object
+          description: The account's effective governance capabilities, name to on/off.
+          additionalProperties: { type: boolean }
+    ErrorCode:
+      type: string
+      description: The closed list of v1 error codes. Core errors are never passed through.
+      enum:
+        - invalid_request          # 400
+        - unauthenticated          # 401: missing, malformed, unknown, revoked or disabled key
+        - insufficient_credits     # 402
+        - permission_denied        # 403: the key lacks a scope or the role lacks a permission
+        - capability_disabled      # 403: the integrations capability (or another) is off
+        - not_found                # 404
+        - conflict                 # 409
+        - idempotency_key_reused   # 409/422: same Idempotency-Key, different request
+        - validation_failed        # 422
+        - rate_limited             # 429, with Retry-After
+        - internal_error           # 500
+        - service_unavailable      # 503
+    ErrorEnvelope:
+      type: object
+      additionalProperties: false
+      required: [error]
+      properties:
+        error:
+          type: object
+          additionalProperties: false
+          required: [code, message, request_id]
+          properties:
+            code: { $ref: '#/components/schemas/ErrorCode' }
+            message: { type: string }
+            request_id: { type: string }
+            details: { type: object, additionalProperties: true }
+    Page:
+      description: Every v1 list returns this shape; next_cursor is null on the last page.
+      type: object
+      required: [data, next_cursor]
+      properties:
+        data: { type: array, items: {} }
+        next_cursor: { type: [string, 'null'] }

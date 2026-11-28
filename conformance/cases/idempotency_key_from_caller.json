@@ -48,6 +48,7 @@
     },
     "same_across_attempts": [
       "idempotency-key"
-    ]
+    ],
+    "authorized": true
   }
 }

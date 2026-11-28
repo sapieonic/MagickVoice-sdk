@@ -47,6 +47,7 @@
     "test": "vitest run",
     "conformance": "vitest run --config vitest.conformance.config.ts",
     "build": "tsup",
+    "prepack": "npm run build",
     "check:dist": "node scripts/check-dist.mjs"
   },
   "devDependencies": {

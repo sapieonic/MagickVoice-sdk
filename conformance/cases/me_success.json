@@ -68,11 +68,12 @@
   "expect_attempts": 1,
   "expect_delays_ms": [],
   "expect_requests": {
+    "authorized": true,
     "equal": {
-      "authorization": "Bearer mvk_live_0123456789abcdef0123456789abcdef01234567",
       "accept": "application/json"
     },
     "match": {
+      "authorization": "^Bearer mvk_live_",
       "user-agent": "^magickvoice-[a-z]+/[0-9]+\\.[0-9]+\\.[0-9]+"
     },
     "absent": [

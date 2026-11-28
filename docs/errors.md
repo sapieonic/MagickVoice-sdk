@@ -66,6 +66,18 @@ retryable iff status ≥ 500 or 429.
 Hierarchy: `MagickVoiceError` ← `APIError` ← the HTTP classes above; `MagickVoiceError` ←
 `APIConnectionError` ← `APITimeoutError`.
 
+A 2xx the SDK cannot use (an empty body, a 204, a body that is not JSON or not the documented
+shape, a list page without a `data` array, a cursor the server already gave) is an `APIError`
+with code `unexpected_response`, not retried. So is a redirect: the SDK never follows one, so
+the key never travels to another URL.
+
+`instanceof` works across copies of the package (the ESM and CJS builds, or two installed
+versions): every error carries a `Symbol.for` brand with its class chain, and the classes check
+it. Matching on `err.code` is still the most robust check.
+
+The key is cut from the whole error response body before it is parsed, so it never appears in
+`message`, `details` or `stack`.
+
 Not a `MagickVoiceError`:
 
 - `MagickVoiceConfigError` (a `TypeError`): a bad key, option or argument, thrown before anything

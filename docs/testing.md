@@ -61,14 +61,28 @@ Routes, when nothing is queued:
 - Anything else: 404 `not_found`.
 
 Queued responses are taken first-in first-out, optionally only by a request with a given
-`method` and `path`; they carry exactly the headers given. Routed answers carry
+`method` and `path`; they carry exactly the headers given. The key is checked first: a request
+with a missing or unknown key gets 401 `unauthenticated` and leaves the queue as it is, unless
+the queued response sets `skipAuth: true`. `stallBodyMs` sends the status and headers at once
+and holds the body (a timeout while reading the body). Routed answers carry
 `X-Request-Id: req_fake_000001`, `..._000002`, ...
+
+Safety limits (the fake may run inside a shared e2e simulator):
+
+- `requests` records `authorization` redacted (`Bearer mvk_live_012345...4567`) plus
+  `authorized: boolean`; never the key. It keeps the latest `maxRecordedRequests` (1000).
+- A body over `maxBodyBytes` (1 MiB) gets 413 and is not kept.
+- The echo route's idempotency store keeps at most `maxIdempotencyKeys` (1000) for
+  `idempotencyTtlMs` (24 h).
+- `FAKE_IDENTITY` is deeply frozen; `/me` and `FakeMagickVoice` answer fresh copies.
+- `startFakeServer({ host: '::1' })` gives `http://[::1]:<port>`.
 
 ## Embedding: `createFakeHandler()`
 
 The same fake as a plain `(req, res)` handler, to mount inside another server (Agency's e2e
-simulator does this). `basePath` strips a mount prefix; a body a framework already parsed onto
-`req.body` is used as is.
+simulator does this). `basePath` strips a mount prefix, and a request outside it gets 404; a
+body a framework already parsed onto `req.body` is used as is. The test-only `_test/*` routes
+are **off** here unless `testRoutes: true` (they are on by default only in `startFakeServer`).
 
 ```ts
 import { createFakeHandler } from '@magickvoice/sdk/testing';
@@ -82,3 +96,11 @@ http.createServer((req, res) =>
 
 It has the same controls (`enqueue`, `enqueueError`, `requests`, `reset`, ...) plus `dispose()`
 to cancel delayed answers.
+
+## ESM and CommonJS together
+
+If your app loads the SDK as ESM and your test runner loads it as CommonJS (or the other way
+round), Node loads two copies of the package. `instanceof` still works across them: the error
+classes check a shared `Symbol.for` brand rather than object identity. Even so, prefer
+`err.code === 'rate_limited'` (or `toMatchObject({ code })`) in assertions: codes are the stable
+contract.

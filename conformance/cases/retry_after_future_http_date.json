@@ -1,0 +1,66 @@
+{
+  "name": "retry_after_future_http_date",
+  "description": "A future HTTP date is read as a future wait: here beyond the 60 s cap, so thrown after one attempt.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 429,
+      "headers": {
+        "x-request-id": "req_fd",
+        "retry-after": "Fri, 31 Dec 2100 23:59:59 GMT"
+      },
+      "body": {
+        "error": {
+          "code": "rate_limited",
+          "message": "Example rate_limited.",
+          "request_id": "req_fd"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "RateLimitError",
+      "code": "rate_limited",
+      "status": 429,
+      "retryable": true,
+      "request_id": "req_fd"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

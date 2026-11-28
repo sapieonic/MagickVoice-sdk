@@ -40,8 +40,10 @@ describe('startFakeServer', () => {
     try {
       await new MagickVoice(FAKE_API_KEY, { baseUrl: server.url }).me();
       expect(server.requests).toHaveLength(1);
-      expect(server.requests[0]).toMatchObject({ method: 'GET', path: '/integrations/v1/me', query: {}, body: '' });
-      expect(server.requests[0]!.headers.authorization).toBe(`Bearer ${FAKE_API_KEY}`);
+      expect(server.requests[0]).toMatchObject({ method: 'GET', path: '/integrations/v1/me', query: {}, body: '', authorized: true });
+      // Never the key itself: prefix and last four only.
+      expect(server.requests[0]!.headers.authorization).toBe('Bearer mvk_live_012345...4567');
+      expect(JSON.stringify(server.requests)).not.toContain(FAKE_API_KEY);
     } finally {
       await server.close();
     }
@@ -156,7 +158,7 @@ describe('createFakeHandler (embedded)', () => {
   });
 
   it('uses a body a host framework already parsed', async () => {
-    const fake = createFakeHandler();
+    const fake = createFakeHandler({ testRoutes: true });
     const host = createServer((req, res) => {
       let raw = '';
       req.on('data', (c) => (raw += c));

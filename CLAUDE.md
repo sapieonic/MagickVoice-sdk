@@ -35,7 +35,12 @@ Report test counts only from green runs, as printed. Never `--reporter=basic`.
   no language-specific fields.
 - **Error codes are exact strings** from the contract; Agency's adapter matches them. Never
   rename one. New API codes map by status until added to `ERROR_CODES`.
-- **The key never leaks**: not in messages, `toString`, `toJSON` or `inspect`.
+- **The key never leaks**: not in messages, details, stacks, `toString`, `toJSON`, `inspect`, nor
+  in the fake's recorded requests (redacted there).
+- **Error class identity is a brand**: `instanceof` checks a `Symbol.for` brand holding the class
+  chain's names, so it works across the ESM and CJS builds. tsup's `keepNames` keeps those names.
+- **Pagers are lazy** (`PagePromise` starts on first `then` or iteration): never start a request
+  in a constructor that nobody may await.
 - **Mutation-check guard tests**: commit, break the guarded code, watch a test go red, restore
   with `git checkout -- <file>`.
 - The version lives only in `packages/node/package.json`; the build and test configs inject it.

@@ -103,5 +103,8 @@
   "expect_attempts": 2,
   "expect_delays_ms": [
     250
-  ]
+  ],
+  "expect_requests": {
+    "authorized": true
+  }
 }

@@ -1,0 +1,90 @@
+{
+  "name": "retry_after_garbage",
+  "description": "A Retry-After that is neither seconds nor an HTTP date ('foo 1') is ignored: normal backoff (250 ms).",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 429,
+      "headers": {
+        "x-request-id": "req_g",
+        "retry-after": "foo 1"
+      },
+      "body": {
+        "error": {
+          "code": "rate_limited",
+          "message": "Example rate_limited.",
+          "request_id": "req_g"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "integration": {
+        "id": "int_01",
+        "name": "Agency link"
+      },
+      "key": {
+        "id": "key_01",
+        "prefix": "mvk_live_012345"
+      },
+      "scopes": [
+        "messaging.send",
+        "messaging.read"
+      ],
+      "account": {
+        "id": "acc_01",
+        "name": "Collections"
+      },
+      "tenant": {
+        "id": "ten_01",
+        "name": "Acme"
+      },
+      "capabilities": {
+        "integrations": true,
+        "whatsapp": true
+      }
+    }
+  },
+  "expect_attempts": 2,
+  "expect_delays_ms": [
+    250
+  ],
+  "expect_requests": {
+    "authorized": true
+  }
+}

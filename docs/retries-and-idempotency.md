@@ -12,7 +12,10 @@ last error is thrown.
 
 ## How long it waits
 
-- With `Retry-After` (seconds or an HTTP date): exactly that long. If it asks for more than 60
+- With a valid `Retry-After`, exactly that long. Valid means non-negative seconds (`3`, `1.5`) or
+  an HTTP date (`Sun, 06 Nov 1994 08:49:37 GMT`, or the obsolete RFC 850 and asctime forms; a
+  past date means retry at once). Anything else (`-1`, `+5`, `3,4`, `soon`) is ignored, with
+  `err.retryAfter` null, and the backoff below applies. If it asks for more than 60
   seconds the client does not wait: it throws at once (`err.retryAfter` says how long), so the
   caller decides.
 - Otherwise exponential backoff with full jitter: retry n (from 0) waits a random time between

@@ -62,7 +62,7 @@ describe('construction', () => {
 
   it.each([
     [{ baseUrl: 'not a url' }, /baseUrl/],
-    [{ baseUrl: 'ftp://x.example' }, /http or https/],
+    [{ baseUrl: 'ftp://x.example' }, /https/],
     [{ timeoutMs: 0 }, /timeoutMs/],
     [{ timeoutMs: Number.NaN }, /timeoutMs/],
     [{ maxRetries: -1 }, /maxRetries/],
@@ -89,14 +89,14 @@ describe('construction', () => {
 describe('me()', () => {
   it('sends the auth, accept and user-agent headers and returns the identity', async () => {
     const stub = stubFetch([json(200, ME, { 'x-request-id': 'req_me_1' })]);
-    const mv = new MagickVoice(KEY, { fetch: stub.fetch, baseUrl: 'http://mv.test' });
+    const mv = new MagickVoice(KEY, { fetch: stub.fetch, baseUrl: 'https://mv.test' });
     const me = await mv.me();
     expect(me).toEqual(ME);
     expect(me.requestId).toBe('req_me_1');
     expect(Object.keys(me)).not.toContain('requestId');
     expect(stub.calls).toHaveLength(1);
     const [call] = stub.calls;
-    expect(call!.url).toBe('http://mv.test/integrations/v1/me');
+    expect(call!.url).toBe('https://mv.test/integrations/v1/me');
     expect(call!.init.method).toBe('GET');
     expect(header(call!, 'authorization')).toBe(`Bearer ${KEY}`);
     expect(header(call!, 'accept')).toBe('application/json');

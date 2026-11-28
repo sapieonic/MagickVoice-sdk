@@ -31,7 +31,8 @@ console.log(me.requestId);             // X-Request-Id, for support
 
 ```ts
 const mv = new MagickVoice(apiKey, {
-  baseUrl: 'https://api.magickvoice.com', // default
+  baseUrl: 'https://api.magickvoice.com', // default; https only (http for localhost,
+                                          // 127.0.0.0/8 and [::1]); no query, fragment or credentials
   timeoutMs: 30_000,                      // per attempt, default 30 s
   maxRetries: 2,                          // default 2 (three attempts); 0 = exactly one attempt
   fetch: customFetch,                     // default: global fetch

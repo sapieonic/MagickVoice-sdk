@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { APIConnectionError, APIError, APITimeoutError, MagickVoiceConfigError, MagickVoiceError, errorFromResponse } from './errors.js';
-import { Page, PagePromise } from './pagination.js';
+import { Page, PagePromise, repeatedCursor } from './pagination.js';
 import { abortableSleep, parseRetryAfter, retryDelayMs } from './retry.js';
 import type { ListResponse, Me, RequestOptions, WithRequestId } from './types.js';
 import { VERSION } from './version.js';
@@ -89,7 +89,8 @@ export class MagickVoice implements MagickVoiceClient {
 
   /** Who this integration key is: integration, key, scopes, account, tenant and capabilities. */
   async me(options?: RequestOptions): Promise<WithRequestId<Me>> {
-    const res = await this._request<Me>({ method: 'GET', path: '/integrations/v1/me' }, options);
+    const res = await this._request<unknown>({ method: 'GET', path: '/integrations/v1/me' }, options);
+    if (!isMe(res.data)) throw unexpectedBody(res, 'the /me identity');
     return withRequestId(res.data, res.requestId);
   }
 
@@ -138,13 +139,15 @@ export class MagickVoice implements MagickVoiceClient {
   /** Low-level: one page of a v1 list as an auto-paging `PagePromise`. Not part of the stable API. */
   _list<T>(path: string, query: RawRequest['query'] = {}, options: RequestOptions = {}): PagePromise<T> {
     const fetchPage = async (cursor: string | null): Promise<Page<T>> => {
-      const res = await this._request<ListResponse<T>>(
+      const res = await this._request<unknown>(
         { method: 'GET', path, query: { ...query, ...(cursor === null ? {} : { cursor }) } },
         options,
       );
+      if (!isListResponse<T>(res.data)) throw unexpectedBody(res, 'a list page ({ data: [], next_cursor })');
+      if (cursor !== null && res.data.next_cursor === cursor) throw repeatedCursor(cursor, res.requestId);
       return new Page(res.data, fetchPage, res.requestId);
     };
-    return new PagePromise(fetchPage(null));
+    return new PagePromise(() => fetchPage(null));
   }
 
   async #attempt<T>(
@@ -167,7 +170,8 @@ export class MagickVoice implements MagickVoiceClient {
     let response: Response;
     let text: string;
     try {
-      response = await this.#fetch(url, { method, headers, body, signal: controller.signal });
+      // Redirects are not followed: the Authorization header must not travel to another URL.
+      response = await this.#fetch(url, { method, headers, body, signal: controller.signal, redirect: 'manual' });
       text = await response.text();
     } catch (err) {
       if (signal?.aborted) throw signal.reason;
@@ -179,14 +183,24 @@ export class MagickVoice implements MagickVoiceClient {
     }
 
     const requestId = response.headers.get('x-request-id');
-    if (!response.ok) {
-      const error = errorFromResponse({
+    if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
+      throw new APIError({
+        message: `The MagickVoice API answered with a redirect (HTTP ${response.status}), which the SDK does not follow. Check baseUrl.`,
+        code: 'unexpected_response',
         status: response.status,
-        body: text,
+        requestId,
+        retryable: false,
+      });
+    }
+    if (!response.ok) {
+      // A server message or details that echo the key never reach the error (message, details,
+      // stack): the key is cut from the raw body before it is parsed.
+      throw errorFromResponse({
+        status: response.status,
+        body: text.split(this.#apiKey).join('[redacted]'),
         requestId,
         retryAfter: parseRetryAfter(response.headers.get('retry-after')),
       });
-      throw this.#redact(error);
     }
     let data: T;
     if (text === '') {
@@ -208,23 +222,12 @@ export class MagickVoice implements MagickVoiceClient {
   }
 
   #url(req: RawRequest): string {
-    const url = new URL(this.baseUrl + (req.path.startsWith('/') ? req.path : `/${req.path}`));
+    const url = new URL(this.baseUrl);
+    url.pathname = `${url.pathname.replace(/\/+$/, '')}/${req.path.replace(/^\/+/, '')}`;
     for (const [name, value] of Object.entries(req.query ?? {})) {
       if (value !== undefined && value !== null) url.searchParams.set(name, String(value));
     }
     return url.toString();
-  }
-
-  /** A server message never carries the key back to logs. */
-  #redact(error: APIError): APIError {
-    if (error.message.includes(this.#apiKey)) {
-      Object.defineProperty(error, 'message', {
-        value: error.message.split(this.#apiKey).join('[redacted]'),
-        configurable: true,
-        writable: true,
-      });
-    }
-    return error;
   }
 
   toString(): string {
@@ -272,7 +275,18 @@ function validateBaseUrl(baseUrl: string): string {
     throw new MagickVoiceConfigError('options.baseUrl is not a valid URL.');
   }
   if (url.protocol !== 'https:' && url.protocol !== 'http:') {
-    throw new MagickVoiceConfigError('options.baseUrl must be an http or https URL.');
+    throw new MagickVoiceConfigError('options.baseUrl must be an https URL.');
+  }
+  if (url.protocol === 'http:' && !isLoopback(url.hostname)) {
+    throw new MagickVoiceConfigError(
+      'options.baseUrl must use https; http is allowed only for localhost, 127.0.0.0/8 and [::1].',
+    );
+  }
+  if (url.search !== '' || url.hash !== '' || baseUrl.includes('?') || baseUrl.includes('#')) {
+    throw new MagickVoiceConfigError('options.baseUrl must not have a query or a fragment.');
+  }
+  if (url.username !== '' || url.password !== '') {
+    throw new MagickVoiceConfigError('options.baseUrl must not carry credentials.');
   }
   return url.toString().replace(/\/+$/, '');
 }
@@ -289,4 +303,51 @@ function validateMaxRetries(value: number, name: string): number {
     throw new MagickVoiceConfigError(`${name} must be a whole number from 0 to ${MAX_MAX_RETRIES}.`);
   }
   return value;
+}
+
+function isLoopback(hostname: string): boolean {
+  if (hostname === 'localhost' || hostname === '[::1]') return true;
+  const m = /^127\.(\d{1,3})\.(\d{1,3})\.(\d{1,3})$/.exec(hostname);
+  return m !== null && m.slice(1).every((n) => Number(n) <= 255);
+}
+
+function isObject(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+function isIdName(value: unknown, fields: readonly string[]): boolean {
+  return isObject(value) && fields.every((f) => typeof value[f] === 'string');
+}
+
+/** The required shape of GET /me (extra fields are allowed: v1 grows additively). */
+function isMe(value: unknown): value is Me {
+  return (
+    isObject(value) &&
+    isIdName(value.integration, ['id', 'name']) &&
+    isIdName(value.key, ['id', 'prefix']) &&
+    isIdName(value.account, ['id', 'name']) &&
+    isIdName(value.tenant, ['id', 'name']) &&
+    Array.isArray(value.scopes) &&
+    value.scopes.every((s) => typeof s === 'string') &&
+    isObject(value.capabilities) &&
+    Object.values(value.capabilities).every((v) => typeof v === 'boolean')
+  );
+}
+
+function isListResponse<T>(value: unknown): value is ListResponse<T> {
+  return (
+    isObject(value) &&
+    Array.isArray(value.data) &&
+    (value.next_cursor === null || (typeof value.next_cursor === 'string' && value.next_cursor !== ''))
+  );
+}
+
+function unexpectedBody(res: RawResponse<unknown>, what: string): APIError {
+  return new APIError({
+    message: `The MagickVoice API answered HTTP ${res.status} with a body that is not ${what}.`,
+    code: 'unexpected_response',
+    status: res.status,
+    requestId: res.requestId,
+    retryable: false,
+  });
 }

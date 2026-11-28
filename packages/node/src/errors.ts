@@ -15,6 +15,13 @@ export interface MagickVoiceErrorInit {
 }
 
 /**
+ * Brand shared by every copy of this package (ESM and CJS builds, two installed versions): each
+ * error carries the names of its class chain under it, and `instanceof` checks those names, so
+ * `err instanceof RateLimitError` holds even when `err` came from the other module system.
+ */
+const BRAND = Symbol.for('@magickvoice/sdk:error-classes');
+
+/**
  * Base class of every error the SDK throws for a call (configuration mistakes throw
  * `MagickVoiceConfigError`, a `TypeError`, instead).
  */
@@ -32,9 +39,21 @@ export class MagickVoiceError extends Error {
   /** The envelope's `details`, when present. */
   readonly details: Record<string, unknown> | null;
 
+  static override [Symbol.hasInstance](value: unknown): boolean {
+    if (typeof value !== 'object' || value === null) return false;
+    const names = (value as { [BRAND]?: unknown })[BRAND];
+    if (Array.isArray(names)) return names.includes(this.name);
+    return Function.prototype[Symbol.hasInstance].call(this, value);
+  }
+
   constructor(init: MagickVoiceErrorInit) {
     super(init.message, init.cause === undefined ? undefined : { cause: init.cause });
     this.name = new.target.name;
+    const names: string[] = [];
+    for (let c: unknown = new.target; typeof c === 'function' && c !== Error; c = Object.getPrototypeOf(c)) {
+      names.push((c as { name: string }).name);
+    }
+    Object.defineProperty(this, BRAND, { value: Object.freeze(names), enumerable: false });
     this.status = init.status ?? null;
     this.code = init.code;
     this.requestId = init.requestId ?? null;

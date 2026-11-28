@@ -49,5 +49,10 @@ for (const [label, sdk, testing] of [
 }
 
 assert.equal(esm.MagickVoice === cjs.MagickVoice, false, 'esm and cjs are separate builds');
+// Dual-package hazard: an error from one build must still pass instanceof against the other.
+const fromCjs = cjs.errorForCode('rate_limited');
+const fromEsm = esm.errorForCode('capability_disabled');
+assert.ok(fromCjs instanceof esm.RateLimitError && fromCjs instanceof esm.MagickVoiceError, 'cjs error instanceof esm class');
+assert.ok(fromEsm instanceof cjs.PermissionDeniedError && !(fromEsm instanceof cjs.RateLimitError), 'esm error instanceof cjs class');
 assert.deepEqual(pkg.dependencies ?? {}, {}, 'zero runtime dependencies');
 console.log(`check:dist passed (${checks} module systems)`);

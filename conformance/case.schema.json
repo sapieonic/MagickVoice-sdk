@@ -103,12 +103,13 @@
     "expect_requests": {
       "type": "object",
       "additionalProperties": false,
-      "description": "Checks on every request the fake received. Header names are lower-case.",
+      "description": "Checks on every request the fake received. Header names are lower-case. The fake records authorization redacted (Bearer + the key's first 15 and last 4 characters).",
       "properties": {
         "present": { "type": "array", "items": { "type": "string" } },
         "absent": { "type": "array", "items": { "type": "string" } },
         "equal": { "type": "object", "additionalProperties": { "type": "string" } },
         "match": { "type": "object", "additionalProperties": { "type": "string", "description": "ECMAScript / Python-compatible regex." } },
+        "authorized": { "type": "boolean", "description": "Whether every request carried a bearer key the fake accepts." },
         "same_across_attempts": { "type": "array", "items": { "type": "string" } },
         "body_same_across_attempts": { "type": "boolean" }
       }
@@ -133,7 +134,9 @@
         "body": { "description": "Sent as JSON." },
         "raw_body": { "type": "string", "description": "Sent as-is (text/plain)." },
         "delay_ms": { "type": "integer", "minimum": 0, "description": "Wait before answering." },
-        "reset": { "type": "boolean", "description": "Destroy the connection instead of answering." }
+        "reset": { "type": "boolean", "description": "Destroy the connection instead of answering." },
+        "stall_body_ms": { "type": "integer", "minimum": 0, "description": "Send status and headers at once, then hold the body this long." },
+        "skip_auth": { "type": "boolean", "description": "Serve this even when the request's key is not accepted (by default the fake checks the key first)." }
       },
       "not": { "required": ["body", "raw_body"] }
     }

@@ -1,0 +1,36 @@
+{
+  "name": "scripted_skip_auth",
+  "description": "A queued response marked skip_auth is served without the key check.",
+  "request": {
+    "method": "me"
+  },
+  "client_options": {
+    "api_key": "mvk_live_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "server": [
+    {
+      "status": 401,
+      "headers": {
+        "x-request-id": "req_sk"
+      },
+      "body": {
+        "error": {
+          "code": "unauthenticated",
+          "message": "Example unauthenticated.",
+          "request_id": "req_sk"
+        }
+      },
+      "skip_auth": true
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "AuthenticationError",
+      "code": "unauthenticated",
+      "status": 401,
+      "retryable": false,
+      "request_id": "req_sk"
+    }
+  },
+  "expect_attempts": 1
+}

@@ -1,3 +1,4 @@
+import { APIError } from './errors.js';
 import type { ListResponse } from './types.js';
 
 /** Fetches one page; `cursor` is null for the first page. */
@@ -33,11 +34,17 @@ export class Page<T> implements AsyncIterable<T> {
     return this.#fetch(this.nextCursor);
   }
 
-  /** This page, then every following page. */
+  /**
+   * This page, then every following page. A cursor the server already gave once ends the walk
+   * with `APIError` `unexpected_response` instead of looping forever.
+   */
   async *pages(): AsyncGenerator<Page<T>, void, undefined> {
     yield this;
+    const seen = new Set<string>();
     let cursor = this.nextCursor;
     while (cursor !== null) {
+      if (seen.has(cursor)) throw repeatedCursor(cursor, this.requestId);
+      seen.add(cursor);
       const page = await this.#fetch(cursor);
       yield page;
       cursor = page.nextCursor;
@@ -53,25 +60,46 @@ export class Page<T> implements AsyncIterable<T> {
 
 /**
  * A pending first page: `await` it for the `Page`, or `for await` it directly for every item.
- * Returned by list methods.
+ * Returned by list methods. Lazy: nothing is requested until it is awaited or iterated, so a
+ * pager kept for later never leaves an unhandled rejection behind.
  */
 export class PagePromise<T> implements PromiseLike<Page<T>>, AsyncIterable<T> {
-  readonly #first: Promise<Page<T>>;
+  readonly #start: () => Promise<Page<T>>;
+  #first: Promise<Page<T>> | undefined;
 
-  constructor(first: Promise<Page<T>>) {
-    this.#first = first;
+  constructor(start: () => Promise<Page<T>>) {
+    this.#start = start;
+  }
+
+  #page(): Promise<Page<T>> {
+    this.#first ??= this.#start();
+    return this.#first;
   }
 
   then<R1 = Page<T>, R2 = never>(
     onfulfilled?: ((value: Page<T>) => R1 | PromiseLike<R1>) | null,
     onrejected?: ((reason: unknown) => R2 | PromiseLike<R2>) | null,
   ): Promise<R1 | R2> {
-    return this.#first.then(onfulfilled, onrejected);
+    return this.#page().then(onfulfilled, onrejected);
+  }
+
+  catch<R = never>(onrejected?: ((reason: unknown) => R | PromiseLike<R>) | null): Promise<Page<T> | R> {
+    return this.#page().catch(onrejected);
   }
 
   async *[Symbol.asyncIterator](): AsyncGenerator<T, void, undefined> {
-    yield* await this.#first;
+    yield* await this.#page();
   }
+}
+
+/** The error for a server that hands back a cursor it already gave. */
+export function repeatedCursor(cursor: string, requestId: string | null): APIError {
+  return new APIError({
+    message: `The MagickVoice API returned the cursor "${cursor}" again; stopping instead of looping.`,
+    code: 'unexpected_response',
+    requestId,
+    retryable: false,
+  });
 }
 
 /**
@@ -89,5 +117,5 @@ export function paginate<T>(
     if (body instanceof Page) return body;
     return new Page(body, fetchPage);
   };
-  return new PagePromise(fetchPage(null));
+  return new PagePromise(() => fetchPage(null));
 }

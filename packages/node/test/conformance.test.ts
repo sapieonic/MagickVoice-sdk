@@ -15,6 +15,8 @@ interface CaseResponse {
   raw_body?: string;
   delay_ms?: number;
   reset?: boolean;
+  stall_body_ms?: number;
+  skip_auth?: boolean;
 }
 interface CaseOptions {
   idempotency_key?: string;
@@ -47,6 +49,7 @@ interface ConformanceCase {
     absent?: string[];
     equal?: Record<string, string>;
     match?: Record<string, string>;
+    authorized?: boolean;
     same_across_attempts?: string[];
     body_same_across_attempts?: boolean;
   };
@@ -73,6 +76,8 @@ function toScripted(r: CaseResponse): ScriptedResponse {
     ...(r.raw_body === undefined ? {} : { rawBody: r.raw_body }),
     ...(r.delay_ms === undefined ? {} : { delayMs: r.delay_ms }),
     ...(r.reset === undefined ? {} : { reset: r.reset }),
+    ...(r.stall_body_ms === undefined ? {} : { stallBodyMs: r.stall_body_ms }),
+    ...(r.skip_auth === undefined ? {} : { skipAuth: r.skip_auth }),
   };
 }
 
@@ -169,6 +174,7 @@ describe('conformance', () => {
     if (checks) {
       expect(requests.length).toBeGreaterThan(0);
       for (const req of requests) {
+        if (checks.authorized !== undefined) expect(req.authorized, 'authorized').toBe(checks.authorized);
         for (const name of checks.present ?? []) expect(req.headers[name], name).toBeDefined();
         for (const name of checks.absent ?? []) expect(req.headers[name], name).toBeUndefined();
         for (const [name, value] of Object.entries(checks.equal ?? {})) expect(req.headers[name], name).toBe(value);

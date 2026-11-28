@@ -1,0 +1,34 @@
+{
+  "name": "retry_after_garbage_not_exposed",
+  "description": "An unreadable Retry-After is reported as retry_after null.",
+  "request": {
+    "method": "me"
+  },
+  "client_options": {
+    "max_retries": 0
+  },
+  "server": {
+    "status": 429,
+    "headers": {
+      "x-request-id": "req_g0",
+      "retry-after": "3,4"
+    },
+    "body": {
+      "error": {
+        "code": "rate_limited",
+        "message": "Example rate_limited.",
+        "request_id": "req_g0"
+      }
+    }
+  },
+  "expect": {
+    "error": {
+      "class": "RateLimitError",
+      "code": "rate_limited",
+      "status": 429,
+      "retryable": true,
+      "retry_after": null
+    }
+  },
+  "expect_attempts": 1
+}

@@ -55,6 +55,7 @@
     "equal": {
       "content-type": "application/json"
     },
-    "body_same_across_attempts": true
+    "body_same_across_attempts": true,
+    "authorized": true
   }
 }

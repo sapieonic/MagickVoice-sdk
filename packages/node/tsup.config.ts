@@ -16,6 +16,8 @@ export default defineConfig({
   sourcemap: true,
   splitting: false,
   removeNodeProtocol: false,
+  // Class names are part of the API (error.name, the cross-copy instanceof brand): keep them.
+  keepNames: true,
   // The testing entry imports the main entry by package name, so both share ONE copy of the
   // error classes and `instanceof` holds across `@magickvoice/sdk` and `@magickvoice/sdk/testing`.
   external: ['@magickvoice/sdk'],

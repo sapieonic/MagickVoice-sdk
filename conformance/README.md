@@ -30,6 +30,7 @@ behaviour change in one SDK lands with a case here, and every SDK passes it befo
 |---|---|
 | `request.method` | `me`: the public `me()` method (GET `/integrations/v1/me`). `post_test_echo`: a POST to the fake's test-only route `/integrations/v1/_test/echo` through the SDK's low-level request call, with `request.body` (default `{}`). |
 | `request.options` | Per-call options: `idempotency_key`, `timeout_ms`, `max_retries`. |
+| `request.override_headers` | Runner hook for cases about the fake's own refusals: on every attempt the runner's transport replaces these headers after the SDK built the request (a string sets it, `null` removes it). Stands in for a client that breaks the rules (no `Idempotency-Key`, an invalid one). |
 | `client_options` | Client construction: `api_key`, `timeout_ms`, `max_retries`. Unset means the SDK default. |
 | `server` | One response or a list. Each is `{ status (default 200), headers, body (JSON) or raw_body (text), delay_ms, stall_body_ms, reset, skip_auth }`. `reset: true` destroys the connection without answering; `stall_body_ms` sends status and headers at once and holds the body; `skip_auth: true` serves the response even to a key the fake does not accept. |
 | `expect.result` | The call succeeds; the returned body deep-equals this. `request_id`, when present, is the request id the SDK exposes with the result. |
@@ -44,13 +45,28 @@ A runner in any language:
 
 1. Starts the fake server once (`startFakeServer()` from `@magickvoice/sdk/testing`, or a port
    of it) accepting the key `mvk_live_0123456789abcdef0123456789abcdef01234567`.
-2. Per case: resets the fake (queue, recorded requests, idempotency store), queues the `server`
-   responses in order. Each request takes the next queued response; when the queue is empty the
-   fake answers with its normal routes (`/me` checks the bearer key, `_test/echo` stores by
-   `Idempotency-Key` and replays). A queued response carries exactly the headers it lists. The
-   key is checked before the queue: a request with a key the fake does not accept gets 401
-   `unauthenticated` and does not consume a queued response, unless that response has
-   `skip_auth`.
+2. Per case: resets the fake (queue, recorded requests, idempotency store, claims in flight),
+   queues the `server` responses in order. Each request takes the next queued response; when the
+   queue is empty the fake answers with its normal routes (`/me`, `_test/echo` echoing its body
+   and key, 404 `not_found` for anything else). The fake applies the API's checks in the API's
+   order, before a queued response is taken:
+   1. **The key, on every path.** A request with a key the fake does not accept gets 401
+      `unauthenticated` (a 404 or 413 goes only to a valid key) and does not consume a queued
+      response, unless that response has `skip_auth` (then it is served as is).
+   2. **A v1 POST to an endpoint** (a queued response or `_test/echo`; a POST to an unknown path
+      is just 404) follows the `Idempotency-Key` rules: missing or not 1 to 255 printable ASCII is
+      400 `invalid_request`; the key is then claimed per API key. While the claim's answer is not
+      complete (a `delay_ms` or `stall_body_ms` still running, even after the client gave up) the
+      same key gets 409 `conflict`; the same key with a different request (method, path with
+      query, or body by value) gets 409 `idempotency_key_reused`; a completed answer is stored and
+      replayed (status, `content-type`, body, plus `Idempotent-Replayed: true`). Answers 402, 409,
+      429 and 5xx, and a `reset`, are not stored: the claim is released and a retry runs afresh.
+      None of these refusals or replays consumes a queued response.
+
+   A queued response carries exactly the headers it lists (no `x-request-id` unless listed: a
+   test hook for the envelope's `request_id` fallback; the real API always sends one). Every
+   answer of the fake's own (routes, refusals, replays) carries `x-request-id: req_fake_000001`,
+   `req_fake_000002`, ..., counting every request since the reset.
 3. Builds a client with `client_options` (key default above, base URL the fake's) and two test
    hooks: a **sleep that records the milliseconds and returns at once**, and a **random source
    that always returns 0.5**. So backoff waits are exact: retry n (from 0) waits
@@ -88,5 +104,7 @@ own `unauthenticated` for a key it does not know; strict `Retry-After` (garbage 
 values ignored, unreadable values reported as null, a future HTTP date beyond the cap,
 `Retry-After` on a 503); 2xx bodies the SDK cannot use (empty 200, 204, non-JSON, JSON null,
 missing fields); a timeout while the body is read; a redirect not followed; a queued response
-withheld from an unknown key, and `skip_auth`. Retry and POST cases assert the key was sent on
+withheld from an unknown key, and `skip_auth`; the fake's 400 for a POST without an
+`Idempotency-Key` (a queued response kept for later) or with an invalid one; the fake's own 409
+`conflict` for retries that meet the first try still in flight. Retry and POST cases assert the key was sent on
 every attempt (`authorized`).

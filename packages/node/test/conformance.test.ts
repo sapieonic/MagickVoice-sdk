@@ -26,7 +26,12 @@ interface CaseOptions {
 interface ConformanceCase {
   name: string;
   description: string;
-  request: { method: 'me' | 'post_test_echo'; body?: unknown; options?: CaseOptions };
+  request: {
+    method: 'me' | 'post_test_echo';
+    body?: unknown;
+    options?: CaseOptions;
+    override_headers?: Record<string, string | null>;
+  };
   client_options?: { api_key?: string; timeout_ms?: number; max_retries?: number };
   server: CaseResponse | CaseResponse[];
   expect:
@@ -81,6 +86,21 @@ function toScripted(r: CaseResponse): ScriptedResponse {
   };
 }
 
+/**
+ * The `override_headers` runner hook: a fetch that replaces headers on every attempt after the
+ * SDK built the request (null removes one), so a case can send what the SDK never would.
+ */
+function overridingFetch(overrides: Record<string, string | null>): typeof fetch {
+  return (input, init = {}) => {
+    const headers = new Headers(init.headers);
+    for (const [name, value] of Object.entries(overrides)) {
+      if (value === null) headers.delete(name);
+      else headers.set(name, value);
+    }
+    return fetch(input, { ...init, headers });
+  };
+}
+
 function toRequestOptions(o: CaseOptions | undefined): RequestOptions {
   return {
     ...(o?.idempotency_key === undefined ? {} : { idempotencyKey: o.idempotency_key }),
@@ -122,6 +142,7 @@ describe('conformance', () => {
     const delays: number[] = [];
     const mv = new MagickVoice(c.client_options?.api_key ?? FAKE_API_KEY, {
       baseUrl: server.url,
+      ...(c.request.override_headers === undefined ? {} : { fetch: overridingFetch(c.request.override_headers) }),
       ...(c.client_options?.timeout_ms === undefined ? {} : { timeoutMs: c.client_options.timeout_ms }),
       ...(c.client_options?.max_retries === undefined ? {} : { maxRetries: c.client_options.max_retries }),
       sleep: async (ms) => {

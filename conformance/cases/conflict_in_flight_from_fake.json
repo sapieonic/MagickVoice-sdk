@@ -1,0 +1,50 @@
+{
+  "name": "conflict_in_flight_from_fake",
+  "description": "A POST times out while the fake is still answering it; the retry with the same key meets the fake's own 409 conflict (the first claim is still in flight) and is retried until retries run out.",
+  "request": {
+    "method": "post_test_echo",
+    "body": {
+      "n": 1
+    },
+    "options": {
+      "idempotency_key": "slow-1"
+    }
+  },
+  "client_options": {
+    "timeout_ms": 100,
+    "max_retries": 2
+  },
+  "server": [
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_slow"
+      },
+      "body": {
+        "ok": true
+      },
+      "delay_ms": 1500
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "ConflictError",
+      "code": "conflict",
+      "status": 409,
+      "retryable": true,
+      "request_id": "req_fake_000003"
+    }
+  },
+  "expect_attempts": 3,
+  "expect_delays_ms": [
+    250,
+    500
+  ],
+  "expect_requests": {
+    "equal": {
+      "idempotency-key": "slow-1"
+    },
+    "body_same_across_attempts": true,
+    "authorized": true
+  }
+}

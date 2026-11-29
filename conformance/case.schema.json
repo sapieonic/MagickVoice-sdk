@@ -23,7 +23,13 @@
           "enum": ["me", "post_test_echo"]
         },
         "body": { "description": "JSON body for post_test_echo (default {})." },
-        "options": { "$ref": "#/$defs/requestOptions" }
+        "options": { "$ref": "#/$defs/requestOptions" },
+        "override_headers": {
+          "description": "Runner hook, for cases about the fake's own refusals: on every attempt the runner's transport replaces these request headers after the SDK built the request (lower-case names; a string sets the header, null removes it). Stands in for a client that does not follow the rules.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z0-9-]+$" },
+          "additionalProperties": { "type": ["string", "null"] }
+        }
       }
     },
     "client_options": {

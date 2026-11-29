@@ -86,7 +86,8 @@ function listParams(params: unknown, method: string): Record<string, string | nu
       throw new MagickVoiceConfigError(`${method}(params): ${name} must be a string, number or boolean.`);
     }
   }
-  return params as Record<string, string | number | boolean | null | undefined>;
+  // A copy: the pager is lazy, so a later change to the caller's object must not reach its requests.
+  return { ...params } as Record<string, string | number | boolean | null | undefined>;
 }
 
 async function getOne<T extends object>(

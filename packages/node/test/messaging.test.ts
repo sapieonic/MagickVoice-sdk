@@ -559,6 +559,17 @@ describe('list params', () => {
     expect(() => mv.connections.list({ channel: undefined, limit: 5 })).not.toThrow();
     expect(server.requests).toHaveLength(0);
   });
+
+  it('a list copies its params when it is made: a later change to the object does not reach its requests', async () => {
+    const params: Record<string, unknown> = { channel: 'whatsapp', limit: 2 };
+    const pager = mv.connections.list(params as never);
+    params.channel = ['not', 'checked'];
+    params.limit = 1;
+    params.extra = 'x';
+    await pager;
+    expect(server.requests).toHaveLength(1);
+    expect(server.requests[0]!.query).toEqual({ channel: 'whatsapp', limit: '2' });
+  });
 });
 
 describe('the to filter', () => {

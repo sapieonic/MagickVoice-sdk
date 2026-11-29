@@ -18,7 +18,7 @@ components:
       description: "An integration key: mvk_live_ followed by 40 lowercase hex characters. Accepted on /integrations/v1 only."
   headers:
     XRequestId:
-      description: The request id. Every v1 response carries it; errors repeat it as error.request_id.
+      description: The request id. Every v1 response carries it; errors repeat it as error.request_id, except on an idempotent replay, whose body is the original response and keeps the original request id.
       schema:
         type: string
     RetryAfter:
@@ -27,7 +27,7 @@ components:
         type: integer
         minimum: 0
     IdempotentReplayed:
-      description: Present and "true" when this response is a stored replay of an earlier request with the same Idempotency-Key.
+      description: Present and "true" when this response is a stored replay of an earlier request with the same Idempotency-Key. The status and body are the stored ones, byte for byte, so an error body's error.request_id is the ORIGINAL request's id while this response's X-Request-Id header is new; quote both to support. (A stored 5xx is re-rendered and carries the new id.)
       schema:
         type: string
         enum:
@@ -37,7 +37,7 @@ components:
       name: Idempotency-Key
       in: header
       required: true
-      description: "Required on every POST. 1 to 255 printable ASCII characters, unique per intended operation. A retry with the same key and the same request replays the stored response (header Idempotent-Replayed: true) for 24 hours; the same key with a different request is 409 idempotency_key_reused; one still in flight is 409 conflict. Keys are scoped to the API key."
+      description: "Required on every POST. 1 to 255 printable ASCII characters, unique per intended operation. A retry with the same key and the same request replays the stored response (header Idempotent-Replayed: true) for 24 hours; the same key with a different request is 409 idempotency_key_reused (final); one still in flight is 409 conflict (retry later with the same key). Keys are scoped to the API key."
       schema:
         type: string
         minLength: 1
@@ -105,7 +105,7 @@ components:
         - rate_limited
         - internal_error
         - service_unavailable
-      description: The closed list of v1 error codes. Core errors are never passed through.
+      description: "The closed list of v1 error codes. Core errors are never passed through. Retry with backoff on conflict (a request with the same Idempotency-Key is still in flight: retry later with the SAME key), rate_limited (after Retry-After), internal_error and service_unavailable; every other code, idempotency_key_reused included, is final."
     ErrorEnvelope:
       type: object
       properties:
@@ -127,13 +127,13 @@ components:
                 - rate_limited
                 - internal_error
                 - service_unavailable
-              description: The closed list of v1 error codes. Core errors are never passed through.
+              description: "The closed list of v1 error codes. Core errors are never passed through. Retry with backoff on conflict (a request with the same Idempotency-Key is still in flight: retry later with the SAME key), rate_limited (after Retry-After), internal_error and service_unavailable; every other code, idempotency_key_reused included, is final."
             message:
               type: string
               description: Human-readable. Do not branch on it; branch on code.
             request_id:
               type: string
-              description: The X-Request-Id of this response; quote it to support.
+              description: "The X-Request-Id of the request that produced this error; quote it to support. On an idempotent replay (Idempotent-Replayed: true) it is the ORIGINAL request's id, not this response's."
             details:
               type: object
               additionalProperties: {}
@@ -142,10 +142,8 @@ components:
             - code
             - message
             - request_id
-          additionalProperties: false
       required:
         - error
-      additionalProperties: false
       description: Every v1 error response.
     Me:
       type: object
@@ -160,7 +158,6 @@ components:
           required:
             - id
             - name
-          additionalProperties: false
         key:
           type: object
           properties:
@@ -172,7 +169,6 @@ components:
           required:
             - id
             - prefix
-          additionalProperties: false
         scopes:
           type: array
           items:
@@ -193,7 +189,6 @@ components:
           required:
             - id
             - name
-          additionalProperties: false
         tenant:
           type: object
           properties:
@@ -204,7 +199,6 @@ components:
           required:
             - id
             - name
-          additionalProperties: false
         capabilities:
           type: object
           additionalProperties:
@@ -217,7 +211,6 @@ components:
         - account
         - tenant
         - capabilities
-      additionalProperties: false
       description: Who this integration key is.
     Page:
       type: object
@@ -233,7 +226,6 @@ components:
       required:
         - data
         - next_cursor
-      additionalProperties: false
       description: Every v1 list returns this shape.
 paths:
   /integrations/v1/me:

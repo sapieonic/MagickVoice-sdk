@@ -34,7 +34,7 @@ export interface components {
          */
         Scope: "messaging.send" | "messaging.read" | "automations.trigger" | "events.read";
         /**
-         * @description The closed list of v1 error codes. Core errors are never passed through.
+         * @description The closed list of v1 error codes. Core errors are never passed through. Retry with backoff on conflict (a request with the same Idempotency-Key is still in flight: retry later with the SAME key), rate_limited (after Retry-After), internal_error and service_unavailable; every other code, idempotency_key_reused included, is final.
          * @enum {string}
          */
         ErrorCode: "invalid_request" | "unauthenticated" | "insufficient_credits" | "permission_denied" | "capability_disabled" | "not_found" | "conflict" | "idempotency_key_reused" | "validation_failed" | "rate_limited" | "internal_error" | "service_unavailable";
@@ -42,13 +42,13 @@ export interface components {
         ErrorEnvelope: {
             error: {
                 /**
-                 * @description The closed list of v1 error codes. Core errors are never passed through.
+                 * @description The closed list of v1 error codes. Core errors are never passed through. Retry with backoff on conflict (a request with the same Idempotency-Key is still in flight: retry later with the SAME key), rate_limited (after Retry-After), internal_error and service_unavailable; every other code, idempotency_key_reused included, is final.
                  * @enum {string}
                  */
                 code: "invalid_request" | "unauthenticated" | "insufficient_credits" | "permission_denied" | "capability_disabled" | "not_found" | "conflict" | "idempotency_key_reused" | "validation_failed" | "rate_limited" | "internal_error" | "service_unavailable";
                 /** @description Human-readable. Do not branch on it; branch on code. */
                 message: string;
-                /** @description The X-Request-Id of this response; quote it to support. */
+                /** @description The X-Request-Id of the request that produced this error; quote it to support. On an idempotent replay (Idempotent-Replayed: true) it is the ORIGINAL request's id, not this response's. */
                 request_id: string;
                 /** @description Structured detail for some codes. */
                 details?: {
@@ -112,7 +112,7 @@ export interface components {
         };
     };
     parameters: {
-        /** @description Required on every POST. 1 to 255 printable ASCII characters, unique per intended operation. A retry with the same key and the same request replays the stored response (header Idempotent-Replayed: true) for 24 hours; the same key with a different request is 409 idempotency_key_reused; one still in flight is 409 conflict. Keys are scoped to the API key. */
+        /** @description Required on every POST. 1 to 255 printable ASCII characters, unique per intended operation. A retry with the same key and the same request replays the stored response (header Idempotent-Replayed: true) for 24 hours; the same key with a different request is 409 idempotency_key_reused (final); one still in flight is 409 conflict (retry later with the same key). Keys are scoped to the API key. */
         IdempotencyKey: string;
         /** @description Opaque. Pass back a next_cursor exactly as it was returned. */
         Cursor: string;
@@ -121,11 +121,11 @@ export interface components {
     };
     requestBodies: never;
     headers: {
-        /** @description The request id. Every v1 response carries it; errors repeat it as error.request_id. */
+        /** @description The request id. Every v1 response carries it; errors repeat it as error.request_id, except on an idempotent replay, whose body is the original response and keeps the original request id. */
         XRequestId: string;
         /** @description Seconds to wait before trying again. */
         RetryAfter: number;
-        /** @description Present and "true" when this response is a stored replay of an earlier request with the same Idempotency-Key. */
+        /** @description Present and "true" when this response is a stored replay of an earlier request with the same Idempotency-Key. The status and body are the stored ones, byte for byte, so an error body's error.request_id is the ORIGINAL request's id while this response's X-Request-Id header is new; quote both to support. (A stored 5xx is re-rendered and carries the new id.) */
         IdempotentReplayed: "true";
     };
     pathItems: never;

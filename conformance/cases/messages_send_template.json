@@ -1,6 +1,6 @@
 {
   "name": "messages_send_template",
-  "description": "messages.send with template variables: 201, a queued Message, not a replay; sent with a generated Idempotency-Key and a JSON body.",
+  "description": "messages.send with template variables: 201, a queued Message, not a replay; sent with a generated Idempotency-Key and a JSON body; the fake records the key redacted.",
   "request": {
     "method": "send_message",
     "body": {
@@ -57,7 +57,8 @@
       "content-type": "application/json"
     },
     "match": {
-      "idempotency-key": "^[\\x20-\\x7e]{1,255}$"
+      "idempotency-key": "^[\\x20-\\x7e]{1,255}$",
+      "authorization": "^Bearer mvk_live_[0-9a-f]{6}\\.\\.\\.[0-9a-f]{4}$"
     },
     "authorized": true
   }

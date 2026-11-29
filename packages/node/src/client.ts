@@ -184,13 +184,11 @@ export class MagickVoice implements MagickVoiceClient {
 
     const requestId = response.headers.get('x-request-id');
     if (response.type === 'opaqueredirect' || (response.status >= 300 && response.status < 400)) {
-      throw new APIError({
-        message: `The MagickVoice API answered with a redirect (HTTP ${response.status}), which the SDK does not follow. Check baseUrl.`,
-        code: 'unexpected_response',
-        status: response.status,
+      throw unexpectedResponse(
+        `The MagickVoice API answered with a redirect (HTTP ${response.status}), which the SDK does not follow. Check baseUrl.`,
+        response.status,
         requestId,
-        retryable: false,
-      });
+      );
     }
     if (!response.ok) {
       // A server message or details that echo the key never reach the error (message, details,
@@ -209,13 +207,11 @@ export class MagickVoice implements MagickVoiceClient {
       try {
         data = JSON.parse(text) as T;
       } catch {
-        throw new APIError({
-          message: `The MagickVoice API answered HTTP ${response.status} with a body that is not JSON.`,
-          code: 'unexpected_response',
-          status: response.status,
+        throw unexpectedResponse(
+          `The MagickVoice API answered HTTP ${response.status} with a body that is not JSON.`,
+          response.status,
           requestId,
-          retryable: false,
-        });
+        );
       }
     }
     return { data, status: response.status, headers: response.headers, requestId };
@@ -342,12 +338,15 @@ function isListResponse<T>(value: unknown): value is ListResponse<T> {
   );
 }
 
+/** The API answered something the SDK cannot use: `unexpected_response`, never retried. */
+function unexpectedResponse(message: string, status: number, requestId: string | null): APIError {
+  return new APIError({ message, code: 'unexpected_response', status, requestId, retryable: false });
+}
+
 function unexpectedBody(res: RawResponse<unknown>, what: string): APIError {
-  return new APIError({
-    message: `The MagickVoice API answered HTTP ${res.status} with a body that is not ${what}.`,
-    code: 'unexpected_response',
-    status: res.status,
-    requestId: res.requestId,
-    retryable: false,
-  });
+  return unexpectedResponse(
+    `The MagickVoice API answered HTTP ${res.status} with a body that is not ${what}.`,
+    res.status,
+    res.requestId,
+  );
 }

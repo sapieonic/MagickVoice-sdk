@@ -531,6 +531,8 @@ export class FakeMessaging {
 
   /** `GET /messages` (`cursor`, `limit`, `connection_id`, `status`, `to`). */
   listMessages(query: Record<string, string>): FakeOutcome<ListResponse<Message>> {
+    // A literal `+` in a query string decodes to a space: the API reads a leading space as the `+`.
+    if (query.to?.startsWith(' ')) query = { ...query, to: `+${query.to.slice(1)}` };
     return this.#list(
       query,
       {

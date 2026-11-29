@@ -542,3 +542,16 @@ describe('list params', () => {
     expect(server.requests).toHaveLength(0);
   });
 });
+
+describe('the to filter', () => {
+  it('a literal + in the query (decoded as a leading space) reads as +, as the API does', async () => {
+    await mv.messages.send(reminder);
+    const res = await fetch(`${server.url}/integrations/v1/messages?to=+919876543210`, {
+      headers: { authorization: `Bearer ${FAKE_API_KEY}` },
+    });
+    expect(res.status).toBe(200);
+    expect(((await res.json()) as { data: unknown[] }).data).toHaveLength(1);
+    // %2B, as the SDK sends it, works too.
+    expect((await mv.messages.list({ to: '+919876543210' })).data).toHaveLength(1);
+  });
+});

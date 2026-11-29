@@ -189,7 +189,8 @@ releases it.
 - `POST /integrations/v1/messages` (201), `GET /integrations/v1/messages` (`connection_id`,
   `status`, `to`), `GET /integrations/v1/messages/{id}`.
 
-Lists take `cursor` and `limit` (1 to 100; blank is the default 25, and `1.0` reads as 1, as
+`to` on `GET /messages` accepts the `+` sent as `%2B` or as a literal `+` (which a query string
+decodes to a space), as the API does. Lists take `cursor` and `limit` (1 to 100; blank is the default 25, and `1.0` reads as 1, as
 the API coerces it), answer newest first by (`created_at`, `id`), and page by keyset as the API
 does: the cursor (opaque; base64url JSON of the last served row's key) means "after this row",
 so a message sent between pages is neither repeated nor skipped. They refuse an
@@ -223,6 +224,9 @@ Scripting what the messaging service would answer to a send, as the API reports 
   flight" and is retried): script `enqueueError('validation_failed', { method: 'POST', path:
   '/integrations/v1/messages', details: { reason: 'connection_inactive' } })`, or mark the
   connection inactive. `enqueueError('conflict')` stays the API's own in-flight 409.
+- **A failed read** (a list or get the messaging service could not answer) reaches the client
+  only as 429 (always with `Retry-After`), 500 or 503: script one of those on a GET, never a
+  409 or 404 for service trouble (the API maps a service 409 on a read to 503).
 
 ### The 24 h window, and after it
 

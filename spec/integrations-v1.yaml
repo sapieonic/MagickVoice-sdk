@@ -227,6 +227,523 @@ components:
         - data
         - next_cursor
       description: Every v1 list returns this shape.
+    Connection:
+      type: object
+      properties:
+        id:
+          type: string
+        channel:
+          type: string
+          enum:
+            - whatsapp
+            - whatsapp_personal
+          description: "whatsapp: a WhatsApp Business number (approved templates). whatsapp_personal: a linked personal WhatsApp number (free text)."
+        name:
+          type: string
+        status:
+          type: string
+          enum:
+            - active
+            - inactive
+          description: "active: it can send now. A whatsapp_personal number that is not linked reads inactive."
+        phone_number:
+          type:
+            - string
+            - "null"
+          description: The connection's own sending number, as the provider reports it.
+        created_at:
+          type: string
+          description: ISO 8601, UTC.
+        updated_at:
+          type: string
+          description: ISO 8601, UTC.
+      required:
+        - id
+        - channel
+        - name
+        - status
+        - phone_number
+        - created_at
+        - updated_at
+      description: One of the account's messaging connections (a sending number).
+    Template:
+      type: object
+      properties:
+        id:
+          type: string
+        channel:
+          type: string
+          enum:
+            - whatsapp
+            - whatsapp_personal
+          description: "whatsapp: a WhatsApp Business number (approved templates). whatsapp_personal: a linked personal WhatsApp number (free text)."
+        name:
+          type: string
+        language:
+          type: string
+          description: The template language code, e.g. en or en_US.
+        category:
+          type:
+            - string
+            - "null"
+          description: As the provider reports it (marketing, utility, authentication).
+        status:
+          type: string
+          enum:
+            - approved
+            - pending
+            - rejected
+            - disabled
+            - draft
+          description: "Only an approved template can be sent. disabled: deleted at the provider. draft: created here and not yet submitted."
+        header_format:
+          type:
+            - string
+            - "null"
+          enum:
+            - text
+            - image
+            - video
+            - document
+            - location
+        requires_media_header:
+          type: boolean
+          description: True when the header needs an image, video or document.
+        parameters:
+          type: array
+          items:
+            type: object
+            properties:
+              component:
+                type: string
+                enum:
+                  - header
+                  - body
+                  - button
+              type:
+                type: string
+                enum:
+                  - text
+                  - image
+                  - video
+                  - document
+                  - location
+                  - currency
+                  - date_time
+              position:
+                type:
+                  - integer
+                  - "null"
+                description: For a positional placeholder ({{1}}, {{2}}), its number; null for a named one or a media header.
+              name:
+                type:
+                  - string
+                  - "null"
+                description: For a named placeholder ({{customer_name}}), its name; otherwise null.
+              example:
+                type:
+                  - string
+                  - "null"
+                description: The provider's example value, when the template has one.
+              variable:
+                type:
+                  - string
+                  - "null"
+                description: 'The key to use in template.variables when sending: the placeholder itself for the body ("1", "customer_name"), "header.<key>" for the header and "button.<index>.<key>" for a button. Null when the parameter is not text (a media or location header): send such a template with template.components.'
+              button_index:
+                type:
+                  - integer
+                  - "null"
+                description: For a button parameter, the button's index; otherwise null.
+              button_sub_type:
+                type:
+                  - string
+                  - "null"
+                description: For a button parameter, the button type (url, copy_code); otherwise null.
+            required:
+              - component
+              - type
+              - position
+              - name
+              - example
+              - variable
+              - button_index
+              - button_sub_type
+            description: One parameter a template requires.
+          description: Every parameter the template requires, in send order (header, body, buttons).
+        created_at:
+          type: string
+          description: ISO 8601, UTC.
+        updated_at:
+          type: string
+          description: ISO 8601, UTC.
+      required:
+        - id
+        - channel
+        - name
+        - language
+        - category
+        - status
+        - header_format
+        - requires_media_header
+        - parameters
+        - created_at
+        - updated_at
+      description: A message template the account's WhatsApp Business numbers can send, with the parameters it requires.
+    Message:
+      type: object
+      properties:
+        id:
+          type: string
+        connection_id:
+          type: string
+        channel:
+          type: string
+          enum:
+            - whatsapp
+            - whatsapp_personal
+          description: "whatsapp: a WhatsApp Business number (approved templates). whatsapp_personal: a linked personal WhatsApp number (free text)."
+        to:
+          type: string
+          description: The recipient, E.164.
+        type:
+          type: string
+          enum:
+            - template
+            - text
+        template:
+          type:
+            - object
+            - "null"
+          properties:
+            name:
+              type: string
+            language:
+              type: string
+          required:
+            - name
+            - language
+          description: Null for a text message.
+        status:
+          type: string
+          enum:
+            - queued
+            - sent
+            - delivered
+            - read
+            - failed
+          description: queued → sent → delivered → read, or failed. Status only moves forward.
+        failure:
+          type:
+            - object
+            - "null"
+          properties:
+            code:
+              type: string
+              enum:
+                - outside_service_window
+                - recipient_unavailable
+                - template_invalid
+                - template_paused
+                - rate_limited
+                - connection_unavailable
+                - provider_error
+                - unknown
+            message:
+              type: string
+              description: Human-readable. Do not branch on it; branch on code.
+          required:
+            - code
+            - message
+          description: Set when status is failed; otherwise null.
+        created_at:
+          type: string
+          description: ISO 8601, UTC.
+        updated_at:
+          type: string
+          description: ISO 8601, UTC.
+        sent_at:
+          type:
+            - string
+            - "null"
+          description: ISO 8601, UTC; null until it happens.
+        delivered_at:
+          type:
+            - string
+            - "null"
+          description: ISO 8601, UTC; null until it happens.
+        read_at:
+          type:
+            - string
+            - "null"
+          description: ISO 8601, UTC; null until it happens.
+        failed_at:
+          type:
+            - string
+            - "null"
+          description: ISO 8601, UTC; null until it happens.
+      required:
+        - id
+        - connection_id
+        - channel
+        - to
+        - type
+        - template
+        - status
+        - failure
+        - created_at
+        - updated_at
+        - sent_at
+        - delivered_at
+        - read_at
+        - failed_at
+      description: One message sent through v1, to one recipient.
+    SendMessageRequest:
+      type: object
+      properties:
+        connection_id:
+          type: string
+          format: uuid
+          description: One of the account's connections (GET /connections).
+        to:
+          type: string
+          pattern: ^\+[1-9]\d{6,14}$
+          description: The recipient, E.164.
+        template:
+          type: object
+          properties:
+            name:
+              type: string
+              minLength: 1
+              maxLength: 255
+            language:
+              type: string
+              minLength: 1
+              maxLength: 10
+            variables:
+              type: object
+              additionalProperties:
+                type: string
+                maxLength: 1024
+              description: Values for the template's text parameters, keyed by each parameter's variable (GET /templates). Every text parameter must be given and no other key. Omit both variables and components for a template with no parameters.
+            components:
+              type: array
+              items:
+                type: object
+                properties:
+                  type:
+                    type: string
+                    enum:
+                      - header
+                      - body
+                      - button
+                  sub_type:
+                    type: string
+                    maxLength: 32
+                    description: "Buttons only: url or copy_code."
+                  index:
+                    type: integer
+                    minimum: 0
+                    maximum: 9
+                    description: "Buttons only: the button index."
+                  parameters:
+                    type: array
+                    items:
+                      type: object
+                      properties:
+                        type:
+                          type: string
+                          enum:
+                            - text
+                            - image
+                            - video
+                            - document
+                            - location
+                            - currency
+                            - date_time
+                        text:
+                          type: string
+                          maxLength: 1024
+                        parameter_name:
+                          type: string
+                          maxLength: 255
+                          description: For a named placeholder.
+                        image:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              minLength: 1
+                              maxLength: 255
+                              description: A media id uploaded on the same connection.
+                            link:
+                              type: string
+                              maxLength: 2048
+                              format: uri
+                              description: A public https link the provider fetches.
+                            filename:
+                              type: string
+                              minLength: 1
+                              maxLength: 255
+                              description: Documents only.
+                          additionalProperties: false
+                        video:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              minLength: 1
+                              maxLength: 255
+                              description: A media id uploaded on the same connection.
+                            link:
+                              type: string
+                              maxLength: 2048
+                              format: uri
+                              description: A public https link the provider fetches.
+                            filename:
+                              type: string
+                              minLength: 1
+                              maxLength: 255
+                              description: Documents only.
+                          additionalProperties: false
+                        document:
+                          type: object
+                          properties:
+                            id:
+                              type: string
+                              minLength: 1
+                              maxLength: 255
+                              description: A media id uploaded on the same connection.
+                            link:
+                              type: string
+                              maxLength: 2048
+                              format: uri
+                              description: A public https link the provider fetches.
+                            filename:
+                              type: string
+                              minLength: 1
+                              maxLength: 255
+                              description: Documents only.
+                          additionalProperties: false
+                        currency:
+                          type: object
+                          properties:
+                            fallback_value:
+                              type: string
+                              maxLength: 255
+                            code:
+                              type: string
+                              minLength: 3
+                              maxLength: 3
+                            amount_1000:
+                              type: integer
+                          required:
+                            - fallback_value
+                            - code
+                            - amount_1000
+                          additionalProperties: false
+                        date_time:
+                          type: object
+                          properties:
+                            fallback_value:
+                              type: string
+                              maxLength: 255
+                          required:
+                            - fallback_value
+                          additionalProperties: false
+                        location:
+                          type: object
+                          properties:
+                            latitude:
+                              type: string
+                              maxLength: 32
+                            longitude:
+                              type: string
+                              maxLength: 32
+                            name:
+                              type: string
+                              maxLength: 255
+                            address:
+                              type: string
+                              maxLength: 1024
+                          required:
+                            - latitude
+                            - longitude
+                          additionalProperties: false
+                      required:
+                        - type
+                      additionalProperties: false
+                      description: "One parameter in the raw form: the payload named by type."
+                    maxItems: 20
+                required:
+                  - type
+                  - parameters
+                additionalProperties: false
+              maxItems: 12
+              description: The raw parameter form, for templates with media or location parameters. Not with variables.
+          required:
+            - name
+            - language
+          additionalProperties: false
+          description: Send an approved template. Exactly one of template or text.
+        text:
+          type: string
+          minLength: 1
+          maxLength: 4096
+          description: "Send free text. Exactly one of template or text. Accepted on whatsapp_personal. On whatsapp (a Business number) free text is refused with 422 validation_failed (details.reason text_not_supported): that channel sends templates only today."
+      required:
+        - connection_id
+        - to
+      additionalProperties: false
+      description: Send one message to one recipient.
+    ConnectionPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Connection"
+        next_cursor:
+          type:
+            - string
+            - "null"
+          description: Opaque. Null on the last page.
+      required:
+        - data
+        - next_cursor
+      description: A page of connections.
+    TemplatePage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Template"
+        next_cursor:
+          type:
+            - string
+            - "null"
+          description: Opaque. Null on the last page.
+      required:
+        - data
+        - next_cursor
+      description: A page of templates.
+    MessagePage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Message"
+        next_cursor:
+          type:
+            - string
+            - "null"
+          description: Opaque. Null on the last page.
+      required:
+        - data
+        - next_cursor
+      description: A page of messages.
 paths:
   /integrations/v1/me:
     get:
@@ -248,6 +765,310 @@ paths:
         "401":
           $ref: "#/components/responses/Error"
         "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /integrations/v1/connections:
+    get:
+      operationId: listConnections
+      summary: List the account's messaging connections
+      description: "The sending numbers of the key's account, newest first. Needs the messaging.read scope. Filter with channel. Scope: messaging.read."
+      security:
+        - integrationKey: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - schema:
+            type: string
+            enum:
+              - whatsapp
+              - whatsapp_personal
+            description: "whatsapp: a WhatsApp Business number (approved templates). whatsapp_personal: a linked personal WhatsApp number (free text)."
+          required: false
+          description: "whatsapp: a WhatsApp Business number (approved templates). whatsapp_personal: a linked personal WhatsApp number (free text)."
+          name: channel
+          in: query
+      responses:
+        "200":
+          description: A page of connections.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/ConnectionPage"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /integrations/v1/connections/{id}:
+    get:
+      operationId: getConnection
+      summary: Get one messaging connection
+      description: "One of the account's connections. Another account's id is 404. Needs the messaging.read scope. Scope: messaging.read."
+      security:
+        - integrationKey: []
+      parameters:
+        - schema:
+            type: string
+            description: The resource id.
+          required: true
+          description: The resource id.
+          name: id
+          in: path
+      responses:
+        "200":
+          description: The connection.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Connection"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /integrations/v1/templates:
+    get:
+      operationId: listTemplates
+      summary: List the account's message templates
+      description: "The WhatsApp templates of the key's account, newest first, each with the parameters it requires. Needs the messaging.read scope. Filter with language and status. Templates belong to the account, not to one connection. Scope: messaging.read."
+      security:
+        - integrationKey: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 10
+          required: false
+          name: language
+          in: query
+        - schema:
+            type: string
+            enum:
+              - approved
+              - pending
+              - rejected
+              - disabled
+              - draft
+          required: false
+          name: status
+          in: query
+      responses:
+        "200":
+          description: A page of templates.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/TemplatePage"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /integrations/v1/templates/{id}:
+    get:
+      operationId: getTemplate
+      summary: Get one message template
+      description: "One of the account's templates, with its parameters. Another account's id is 404. Needs messaging.read. Scope: messaging.read."
+      security:
+        - integrationKey: []
+      parameters:
+        - schema:
+            type: string
+            description: The resource id.
+          required: true
+          description: The resource id.
+          name: id
+          in: path
+      responses:
+        "200":
+          description: The template.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Template"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /integrations/v1/messages:
+    post:
+      operationId: sendMessage
+      summary: Send a message to one recipient
+      description: "Sends a template or free text from one of the account's connections to one E.164 number, and charges the account's credits. Needs the messaging.send scope and an Idempotency-Key: a retry with the same key never sends or charges twice. 201 means accepted; follow status with GET /messages/{id}. A connection id that is not the account's is 404 not_found. 422 validation_failed carries details.reason, one of: template_not_found, template_not_approved, missing_variables, unknown_variables (details.variables names the keys, never their values), components_required (the template has a media or location parameter), template_not_supported (the channel sends free text only), text_not_supported (the channel sends templates only), connection_inactive, rejected_by_provider. Too few credits is 402 insufficient_credits. Scope: messaging.send."
+      security:
+        - integrationKey: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/SendMessageRequest"
+      responses:
+        "201":
+          description: The message was accepted.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "402":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+    get:
+      operationId: listMessages
+      summary: List messages sent through v1
+      description: "Messages this account sent through v1, newest first. Needs the messaging.read scope. Filter with connection_id, status and to (E.164). Scope: messaging.read."
+      security:
+        - integrationKey: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+        - schema:
+            type: string
+            format: uuid
+          required: false
+          name: connection_id
+          in: query
+        - schema:
+            type: string
+            enum:
+              - queued
+              - sent
+              - delivered
+              - read
+              - failed
+          required: false
+          name: status
+          in: query
+        - schema:
+            type: string
+            pattern: ^\+[1-9]\d{6,14}$
+          required: false
+          name: to
+          in: query
+      responses:
+        "200":
+          description: A page of messages.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/MessagePage"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /integrations/v1/messages/{id}:
+    get:
+      operationId: getMessage
+      summary: Get one message and its status
+      description: "One message sent through v1, with its current status. Another account's id is 404. Needs messaging.read. Scope: messaging.read."
+      security:
+        - integrationKey: []
+      parameters:
+        - schema:
+            type: string
+            description: The resource id.
+          required: true
+          description: The resource id.
+          name: id
+          in: path
+      responses:
+        "200":
+          description: The message.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Message"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
           $ref: "#/components/responses/Error"
         "429":
           $ref: "#/components/responses/RateLimited"

@@ -33,7 +33,7 @@ export interface paths {
         };
         /**
          * List the account's messaging connections
-         * @description The sending numbers of the key's account, newest first. Needs the messaging.read scope. Filter with channel. Scope: messaging.read.
+         * @description The sending numbers of the key's account, newest first. Filter with channel. Scope: messaging.read.
          */
         get: operations["listConnections"];
         put?: never;
@@ -53,7 +53,7 @@ export interface paths {
         };
         /**
          * Get one messaging connection
-         * @description One of the account's connections. Another account's id is 404. Needs the messaging.read scope. Scope: messaging.read.
+         * @description One of the account's connections. Another account's id is 404. Scope: messaging.read.
          */
         get: operations["getConnection"];
         put?: never;
@@ -73,7 +73,7 @@ export interface paths {
         };
         /**
          * List the account's message templates
-         * @description The WhatsApp templates of the key's account, newest first, each with the parameters it requires. Needs the messaging.read scope. Filter with language and status. Templates belong to the account, not to one connection. Scope: messaging.read.
+         * @description The WhatsApp templates of the key's account, newest first, each with the parameters it requires. Filter with language and status. Templates belong to the account, not to one connection. Scope: messaging.read.
          */
         get: operations["listTemplates"];
         put?: never;
@@ -93,7 +93,7 @@ export interface paths {
         };
         /**
          * Get one message template
-         * @description One of the account's templates, with its parameters. Another account's id is 404. Needs messaging.read. Scope: messaging.read.
+         * @description One of the account's templates, with its parameters. Another account's id is 404. Scope: messaging.read.
          */
         get: operations["getTemplate"];
         put?: never;
@@ -113,13 +113,13 @@ export interface paths {
         };
         /**
          * List messages sent through v1
-         * @description Messages this account sent through v1, newest first. Needs the messaging.read scope. Filter with connection_id, status and to (E.164). Scope: messaging.read.
+         * @description Messages this account sent through v1, newest first. Filter with connection_id, status and to (E.164). Scope: messaging.read.
          */
         get: operations["listMessages"];
         put?: never;
         /**
          * Send a message to one recipient
-         * @description Sends a template or free text from one of the account's connections to one E.164 number, and charges the account's credits. Needs the messaging.send scope and an Idempotency-Key: a retry with the same key never sends or charges twice. 201 means accepted; follow status with GET /messages/{id}. A connection id that is not the account's is 404 not_found. 422 validation_failed carries details.reason, one of: template_not_found, template_not_approved, missing_variables, unknown_variables (details.variables names the keys, never their values), components_required (the template has a media or location parameter), template_not_supported (the channel sends free text only), text_not_supported (the channel sends templates only), connection_inactive, rejected_by_provider. Too few credits is 402 insufficient_credits. Scope: messaging.send.
+         * @description Sends a template or free text from one of the account's connections to one E.164 number, and charges the account's credits. Needs an Idempotency-Key: a retry with the same key never sends or charges twice. 201 means accepted; follow status with GET /messages/{id}. Checks, in this order: (1) the scope and permission, 403 permission_denied; (2) the body shape, 400 invalid_request (details.fields) — neither of these takes the Idempotency-Key, so neither is stored; (3) the Idempotency-Key: missing 400, a stored replay, or 409 idempotency_key_reused / conflict; (4) the connection, 404 not_found when it is not the account's; (5) the messaging capability and the channel's, 403 capability_disabled (details.capability); (6) 422 validation_failed connection_inactive; (7) the channel (text_not_supported, template_not_supported); (8) the template (template_not_found, template_not_approved); (9) the variables (missing_variables, unknown_variables, components_required); (10) credits, 402 insufficient_credits; (11) the provider (422 rejected_by_provider, 503, …). Steps 4 to 9 answer from the stored Idempotency-Key on a replay; 402 is never stored, so a retry after a top-up runs afresh. Every 422 carries SendMessageValidationDetails. Scope: messaging.send.
          */
         post: operations["sendMessage"];
         delete?: never;
@@ -137,7 +137,7 @@ export interface paths {
         };
         /**
          * Get one message and its status
-         * @description One message sent through v1, with its current status. Another account's id is 404. Needs messaging.read. Scope: messaging.read.
+         * @description One message sent through v1, with its current status. Another account's id is 404. Scope: messaging.read.
          */
         get: operations["getMessage"];
         put?: never;
@@ -165,11 +165,7 @@ export interface components {
         /** @description Every v1 error response. */
         ErrorEnvelope: {
             error: {
-                /**
-                 * @description The closed list of v1 error codes. Core errors are never passed through. Retry with backoff on conflict (a request with the same Idempotency-Key is still in flight: retry later with the SAME key), rate_limited (after Retry-After), internal_error and service_unavailable; every other code, idempotency_key_reused included, is final.
-                 * @enum {string}
-                 */
-                code: "invalid_request" | "unauthenticated" | "insufficient_credits" | "permission_denied" | "capability_disabled" | "not_found" | "conflict" | "idempotency_key_reused" | "validation_failed" | "rate_limited" | "internal_error" | "service_unavailable";
+                code: components["schemas"]["ErrorCode"];
                 /** @description Human-readable. Do not branch on it; branch on code. */
                 message: string;
                 /** @description The X-Request-Id of the request that produced this error; quote it to support. On an idempotent replay (Idempotent-Replayed: true) it is the ORIGINAL request's id, not this response's. */
@@ -213,12 +209,9 @@ export interface components {
         };
         /** @description One of the account's messaging connections (a sending number). */
         Connection: {
+            /** Format: uuid */
             id: string;
-            /**
-             * @description whatsapp: a WhatsApp Business number (approved templates). whatsapp_personal: a linked personal WhatsApp number (free text).
-             * @enum {string}
-             */
-            channel: "whatsapp" | "whatsapp_personal";
+            channel: components["schemas"]["Channel"];
             name: string;
             /**
              * @description active: it can send now. A whatsapp_personal number that is not linked reads inactive.
@@ -234,12 +227,9 @@ export interface components {
         };
         /** @description A message template the account's WhatsApp Business numbers can send, with the parameters it requires. */
         Template: {
+            /** Format: uuid */
             id: string;
-            /**
-             * @description whatsapp: a WhatsApp Business number (approved templates). whatsapp_personal: a linked personal WhatsApp number (free text).
-             * @enum {string}
-             */
-            channel: "whatsapp" | "whatsapp_personal";
+            channel: components["schemas"]["Channel"];
             name: string;
             /** @description The template language code, e.g. en or en_US. */
             language: string;
@@ -255,24 +245,7 @@ export interface components {
             /** @description True when the header needs an image, video or document. */
             requires_media_header: boolean;
             /** @description Every parameter the template requires, in send order (header, body, buttons). */
-            parameters: {
-                /** @enum {string} */
-                component: "header" | "body" | "button";
-                /** @enum {string} */
-                type: "text" | "image" | "video" | "document" | "location" | "currency" | "date_time";
-                /** @description For a positional placeholder ({{1}}, {{2}}), its number; null for a named one or a media header. */
-                position: number | null;
-                /** @description For a named placeholder ({{customer_name}}), its name; otherwise null. */
-                name: string | null;
-                /** @description The provider's example value, when the template has one. */
-                example: string | null;
-                /** @description The key to use in template.variables when sending: the placeholder itself for the body ("1", "customer_name"), "header.<key>" for the header and "button.<index>.<key>" for a button. Null when the parameter is not text (a media or location header): send such a template with template.components. */
-                variable: string | null;
-                /** @description For a button parameter, the button's index; otherwise null. */
-                button_index: number | null;
-                /** @description For a button parameter, the button type (url, copy_code); otherwise null. */
-                button_sub_type: string | null;
-            }[];
+            parameters: components["schemas"]["TemplateParameter"][];
             /** @description ISO 8601, UTC. */
             created_at: string;
             /** @description ISO 8601, UTC. */
@@ -280,13 +253,11 @@ export interface components {
         };
         /** @description One message sent through v1, to one recipient. */
         Message: {
+            /** Format: uuid */
             id: string;
+            /** Format: uuid */
             connection_id: string;
-            /**
-             * @description whatsapp: a WhatsApp Business number (approved templates). whatsapp_personal: a linked personal WhatsApp number (free text).
-             * @enum {string}
-             */
-            channel: "whatsapp" | "whatsapp_personal";
+            channel: components["schemas"]["Channel"];
             /** @description The recipient, E.164. */
             to: string;
             /** @enum {string} */
@@ -339,68 +310,7 @@ export interface components {
                     [key: string]: string;
                 };
                 /** @description The raw parameter form, for templates with media or location parameters. Not with variables. */
-                components?: {
-                    /** @enum {string} */
-                    type: "header" | "body" | "button";
-                    /** @description Buttons only: url or copy_code. */
-                    sub_type?: string;
-                    /** @description Buttons only: the button index. */
-                    index?: number;
-                    parameters: {
-                        /** @enum {string} */
-                        type: "text" | "image" | "video" | "document" | "location" | "currency" | "date_time";
-                        text?: string;
-                        /** @description For a named placeholder. */
-                        parameter_name?: string;
-                        image?: {
-                            /** @description A media id uploaded on the same connection. */
-                            id?: string;
-                            /**
-                             * Format: uri
-                             * @description A public https link the provider fetches.
-                             */
-                            link?: string;
-                            /** @description Documents only. */
-                            filename?: string;
-                        };
-                        video?: {
-                            /** @description A media id uploaded on the same connection. */
-                            id?: string;
-                            /**
-                             * Format: uri
-                             * @description A public https link the provider fetches.
-                             */
-                            link?: string;
-                            /** @description Documents only. */
-                            filename?: string;
-                        };
-                        document?: {
-                            /** @description A media id uploaded on the same connection. */
-                            id?: string;
-                            /**
-                             * Format: uri
-                             * @description A public https link the provider fetches.
-                             */
-                            link?: string;
-                            /** @description Documents only. */
-                            filename?: string;
-                        };
-                        currency?: {
-                            fallback_value: string;
-                            code: string;
-                            amount_1000: number;
-                        };
-                        date_time?: {
-                            fallback_value: string;
-                        };
-                        location?: {
-                            latitude: string;
-                            longitude: string;
-                            name?: string;
-                            address?: string;
-                        };
-                    }[];
-                }[];
+                components?: components["schemas"]["TemplateComponent"][];
             };
             /** @description Send free text. Exactly one of template or text. Accepted on whatsapp_personal. On whatsapp (a Business number) free text is refused with 422 validation_failed (details.reason text_not_supported): that channel sends templates only today. */
             text?: string;
@@ -422,6 +332,119 @@ export interface components {
             data: components["schemas"]["Message"][];
             /** @description Opaque. Null on the last page. */
             next_cursor: string | null;
+        };
+        /**
+         * @description whatsapp: a WhatsApp Business number (approved templates). whatsapp_personal: a linked personal WhatsApp number (free text).
+         * @enum {string}
+         */
+        Channel: "whatsapp" | "whatsapp_personal";
+        /** @description One parameter a template requires. */
+        TemplateParameter: {
+            /** @enum {string} */
+            component: "header" | "body" | "button";
+            /** @enum {string} */
+            type: "text" | "image" | "video" | "document" | "location" | "currency" | "date_time";
+            /** @description For a positional placeholder ({{1}}, {{2}}), its number; null for a named one or a media header. */
+            position: number | null;
+            /** @description For a named placeholder ({{customer_name}}), its name; otherwise null. */
+            name: string | null;
+            /** @description The provider's example value, when the template has one. */
+            example: string | null;
+            /** @description The key to use in template.variables when sending: the placeholder itself for the body ("1", "customer_name"), "header.<key>" for the header and "button.<index>.<key>" for a button. Null when the parameter is not text (a media or location header): send such a template with template.components. */
+            variable: string | null;
+            /** @description For a button parameter, the button's index; otherwise null. */
+            button_index: number | null;
+            /** @description For a button parameter, the button type (url, copy_code); otherwise null. */
+            button_sub_type: string | null;
+        };
+        TemplateComponent: {
+            /** @enum {string} */
+            type: "header" | "body" | "button";
+            /** @description Buttons only: url or copy_code. */
+            sub_type?: string;
+            /** @description Buttons only: the button index. */
+            index?: number;
+            parameters: {
+                /** @enum {string} */
+                type: "text" | "image" | "video" | "document" | "location" | "currency" | "date_time";
+                text?: string;
+                /** @description For a named placeholder. */
+                parameter_name?: string;
+                image?: {
+                    /** @description A media id uploaded on the same connection. */
+                    id?: string;
+                    /**
+                     * Format: uri
+                     * @description A public https link the provider fetches.
+                     */
+                    link?: string;
+                    /** @description Documents only. */
+                    filename?: string;
+                };
+                video?: {
+                    /** @description A media id uploaded on the same connection. */
+                    id?: string;
+                    /**
+                     * Format: uri
+                     * @description A public https link the provider fetches.
+                     */
+                    link?: string;
+                    /** @description Documents only. */
+                    filename?: string;
+                };
+                document?: {
+                    /** @description A media id uploaded on the same connection. */
+                    id?: string;
+                    /**
+                     * Format: uri
+                     * @description A public https link the provider fetches.
+                     */
+                    link?: string;
+                    /** @description Documents only. */
+                    filename?: string;
+                };
+                currency?: {
+                    fallback_value: string;
+                    code: string;
+                    amount_1000: number;
+                };
+                date_time?: {
+                    fallback_value: string;
+                };
+                location?: {
+                    latitude: string;
+                    longitude: string;
+                    name?: string;
+                    address?: string;
+                };
+            }[];
+        };
+        /**
+         * @description Why a send was refused with 422. template_not_found / template_not_approved: no approved template with that name and language. missing_variables / unknown_variables: see details.variables. components_required: the template has a media or location parameter, so send template.components. template_not_supported: the channel sends free text only. text_not_supported: the channel sends templates only. connection_inactive: the connection cannot send now. rejected_by_provider: the messaging service refused the content.
+         * @enum {string}
+         */
+        SendMessageValidationReason: "template_not_found" | "template_not_approved" | "missing_variables" | "unknown_variables" | "components_required" | "template_not_supported" | "text_not_supported" | "connection_inactive" | "rejected_by_provider";
+        /** @description details of a 422 validation_failed from POST /messages. */
+        SendMessageValidationDetails: {
+            reason: components["schemas"]["SendMessageValidationReason"];
+            /** @description The request field the reason is about, e.g. template.variables. */
+            field?: string;
+            /** @description For missing_variables and unknown_variables: the variable KEYS, never their values. */
+            variables?: string[];
+        };
+        /** @description The 422 envelope of POST /messages. */
+        SendMessageValidationError: {
+            error: {
+                /**
+                 * @description Always validation_failed here.
+                 * @enum {string}
+                 */
+                code: "invalid_request" | "unauthenticated" | "insufficient_credits" | "permission_denied" | "capability_disabled" | "not_found" | "conflict" | "idempotency_key_reused" | "validation_failed" | "rate_limited" | "internal_error" | "service_unavailable";
+                /** @description Human-readable. Do not branch on it; branch on details.reason. */
+                message: string;
+                request_id: string;
+                details: components["schemas"]["SendMessageValidationDetails"];
+            };
         };
     };
     responses: {
@@ -502,7 +525,7 @@ export interface operations {
                 /** @description Page size. */
                 limit?: components["parameters"]["Limit"];
                 /** @description whatsapp: a WhatsApp Business number (approved templates). whatsapp_personal: a linked personal WhatsApp number (free text). */
-                channel?: "whatsapp" | "whatsapp_personal";
+                channel?: components["schemas"]["Channel"];
             };
             header?: never;
             path?: never;
@@ -533,7 +556,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The resource id. */
+                /** @description The resource id (a UUID; anything else is 404). */
                 id: string;
             };
             cookie?: never;
@@ -597,7 +620,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The resource id. */
+                /** @description The resource id (a UUID; anything else is 404). */
                 id: string;
             };
             cookie?: never;
@@ -690,7 +713,16 @@ export interface operations {
             403: components["responses"]["Error"];
             404: components["responses"]["Error"];
             409: components["responses"]["Error"];
-            422: components["responses"]["Error"];
+            /** @description An error in the v1 envelope, with typed details. */
+            422: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SendMessageValidationError"];
+                };
+            };
             429: components["responses"]["RateLimited"];
             500: components["responses"]["Error"];
             503: components["responses"]["Error"];
@@ -701,7 +733,7 @@ export interface operations {
             query?: never;
             header?: never;
             path: {
-                /** @description The resource id. */
+                /** @description The resource id (a UUID; anything else is 404). */
                 id: string;
             };
             cookie?: never;

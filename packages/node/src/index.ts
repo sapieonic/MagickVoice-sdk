@@ -57,6 +57,7 @@ export type {
   Scope,
   SendMessageParams,
   SendMessageTemplate,
+  SendMessageValidationDetails,
   SendMessageValidationReason,
   SentMessage,
   Template,

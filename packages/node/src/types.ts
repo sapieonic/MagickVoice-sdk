@@ -15,11 +15,11 @@ export type ErrorEnvelope = Schemas['ErrorEnvelope'];
 /** One of the account's messaging connections (a sending number). */
 export type Connection = Schemas['Connection'];
 /** A messaging channel: `whatsapp` (a Business number, templates) or `whatsapp_personal` (free text). */
-export type Channel = Connection['channel'];
+export type Channel = Schemas['Channel'];
 /** A message template, with the parameters it requires. */
 export type Template = Schemas['Template'];
 /** One parameter a template requires; its `variable` is the key to use in `template.variables`. */
-export type TemplateParameter = Template['parameters'][number];
+export type TemplateParameter = Schemas['TemplateParameter'];
 export type TemplateStatus = Template['status'];
 /** One message sent through v1. */
 export type Message = Schemas['Message'];
@@ -32,7 +32,7 @@ export type MessageFailureCode = MessageFailure['code'];
 type SendMessageRequest = Schemas['SendMessageRequest'];
 type SendMessageTemplateBody = NonNullable<SendMessageRequest['template']>;
 /** The raw parameter form of a template (media or location parameters). */
-export type TemplateComponent = NonNullable<SendMessageTemplateBody['components']>[number];
+export type TemplateComponent = Schemas['TemplateComponent'];
 /** `template` in a send: `variables` (keyed by each parameter's `variable`) or `components`, not both. */
 export type SendMessageTemplate = Omit<SendMessageTemplateBody, 'variables' | 'components'> &
   (
@@ -50,10 +50,15 @@ export type ListTemplatesParams = Query<'listTemplates'>;
 /** Filters of `messages.list` (plus `cursor`, `limit`). */
 export type ListMessagesParams = Query<'listMessages'>;
 
+/** `details.reason` of a 422 `validation_failed` from `messages.send` (the spec's enum). */
+export type SendMessageValidationReason = Schemas['SendMessageValidationReason'];
+/** `details` of a 422 `validation_failed` from `messages.send`: `reason`, and `field` / `variables` when they apply. */
+export type SendMessageValidationDetails = Schemas['SendMessageValidationDetails'];
+
 /**
- * `details.reason` of a 422 `validation_failed` from `messages.send`. The spec lists these in the
- * operation's description, not as a schema, so this list is kept by hand from it; a reason a newer
- * API adds still arrives (as a string) in `err.details.reason`.
+ * Every `SendMessageValidationReason`, at run time. The compile-time checks below fail the build
+ * when the generated enum and this list differ, so it follows the spec on every sync. A reason
+ * a newer API adds still arrives (as a string) in `err.details.reason`.
  */
 export const SEND_MESSAGE_VALIDATION_REASONS = [
   'template_not_found',
@@ -65,8 +70,11 @@ export const SEND_MESSAGE_VALIDATION_REASONS = [
   'text_not_supported',
   'connection_inactive',
   'rejected_by_provider',
-] as const;
-export type SendMessageValidationReason = (typeof SEND_MESSAGE_VALIDATION_REASONS)[number];
+] as const satisfies readonly SendMessageValidationReason[];
+type MissingReason = Exclude<SendMessageValidationReason, (typeof SEND_MESSAGE_VALIDATION_REASONS)[number]>;
+type AssertNever<T extends never> = T;
+// Fails to compile when the spec adds a reason this list lacks.
+export type _EveryReasonListed = AssertNever<MissingReason>;
 
 /** Codes the SDK itself produces; the API never sends these. */
 export type ClientErrorCode = 'connection_error' | 'timeout' | 'unexpected_response';

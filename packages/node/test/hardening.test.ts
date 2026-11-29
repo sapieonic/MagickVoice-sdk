@@ -1,5 +1,6 @@
 // Guards added after review: lazy pagers, strict Retry-After, 2xx body checks, baseUrl rules,
 // redirects, key redaction in details, the fake's safety limits, cross-copy instanceof.
+import { readFileSync, readdirSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { inspect } from 'node:util';
@@ -192,6 +193,7 @@ describe('baseUrl rules', () => {
     ['http to a public host', 'http://api.example.com'],
     ['http to a private address', 'http://10.0.0.5:3041'],
     ['http to a look-alike host', 'http://127.0.0.1.example.com'],
+    ['http to an e2e simulator by hostname', 'http://simulator:3041/magickvoice'],
   ])('refuses %s', (_label, baseUrl) => {
     expect(() => new MagickVoice(KEY, { baseUrl })).toThrow(MagickVoiceConfigError);
   });
@@ -202,6 +204,16 @@ describe('baseUrl rules', () => {
       expect(() => new MagickVoice(KEY, { baseUrl })).not.toThrow();
     },
   );
+
+  it('every baseUrl the docs show is one the client accepts', () => {
+    const docs = new URL('../../../docs/', import.meta.url);
+    const found: string[] = [];
+    for (const file of readdirSync(docs).filter((f) => f.endsWith('.md'))) {
+      for (const m of readFileSync(new URL(file, docs), 'utf8').matchAll(/baseUrl: '([^']+)'/g)) found.push(m[1]!);
+    }
+    expect(found).toContain('http://127.0.0.1:3041/magickvoice');
+    for (const baseUrl of found) expect(() => new MagickVoice(KEY, { baseUrl }), baseUrl).not.toThrow();
+  });
 
   it('joins a base path and the route without doubling or dropping slashes', async () => {
     const stub = stubFetch([json(200, FAKE_IDENTITY), json(200, FAKE_IDENTITY)]);

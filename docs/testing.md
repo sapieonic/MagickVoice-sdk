@@ -112,8 +112,16 @@ const magickvoice = createFakeHandler({ basePath: '/magickvoice', apiKeys: [key]
 http.createServer((req, res) =>
   req.url?.startsWith('/magickvoice/') ? magickvoice(req, res) : app(req, res),
 );
-// point the client at baseUrl: 'http://simulator:3041/magickvoice'
+// point the client at baseUrl: 'http://127.0.0.1:3041/magickvoice'
 ```
+
+The client accepts `http` only for a loopback host (`localhost`, `127.0.0.0/8`, `[::1]`); any
+other host must use `https`. So an e2e simulator reached by a hostname such as `simulator`
+(a Docker Compose service, a CI container) is refused over plain http: run the client and the
+simulator so the client reaches it on loopback (the same container or host network, a published
+port on `127.0.0.1`), or put TLS in front of it. This is deliberate and there is no switch to
+relax it: the key travels in `Authorization` on every request, and the only http the SDK allows
+is one that cannot leave the machine.
 
 It has the same controls (`enqueue`, `enqueueError`, `requests`, `reset`, ...) plus `dispose()`
 to cancel delayed answers.

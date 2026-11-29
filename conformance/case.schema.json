@@ -73,6 +73,20 @@
         }
       }
     },
+    "clock_advance_ms": {
+      "description": "After setup, before the main request, the runner moves the fake's clock forward this many milliseconds (e.g. past the 24 h idempotency window).",
+      "type": "integer",
+      "minimum": 0
+    },
+    "expect_fake_state": {
+      "description": "Fake state checked after the main request.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "credits": { "type": ["integer", "null"], "description": "Sends left." },
+        "message_count": { "type": "integer", "minimum": 0, "description": "Messages the fake holds." }
+      }
+    },
     "client_options": {
       "type": "object",
       "additionalProperties": false,
@@ -203,7 +217,8 @@
         "delay_ms": { "type": "integer", "minimum": 0, "description": "Wait before answering." },
         "reset": { "type": "boolean", "description": "Destroy the connection instead of answering." },
         "stall_body_ms": { "type": "integer", "minimum": 0, "description": "Send status and headers at once, then hold the body this long." },
-        "skip_auth": { "type": "boolean", "description": "Serve this even when the request's key is not accepted (by default the fake checks the key first)." }
+        "skip_auth": { "type": "boolean", "description": "Serve this even when the request's key is not accepted (by default the fake checks the key first)." },
+        "error_code": { "type": "string", "description": "Instead of status, headers and body: the fake's own scripted error for this code (enqueueError with its defaults: the code's status, an x-request-id, the envelope; a rate_limited taken by a send gets Retry-After: 30)." }
       },
       "not": { "required": ["body", "raw_body"] }
     }

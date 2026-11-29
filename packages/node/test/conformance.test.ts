@@ -17,6 +17,7 @@ interface CaseResponse {
   reset?: boolean;
   stall_body_ms?: number;
   skip_auth?: boolean;
+  error_code?: string;
 }
 interface CaseOptions {
   idempotency_key?: string;
@@ -46,6 +47,8 @@ interface ConformanceCase {
   request: CaseCall & { override_headers?: Record<string, string | null> };
   setup?: CaseCall[];
   fake_state?: { credits?: number | null; capabilities?: Record<string, boolean> };
+  clock_advance_ms?: number;
+  expect_fake_state?: { credits?: number | null; message_count?: number };
   client_options?: { api_key?: string; timeout_ms?: number; max_retries?: number };
   server: CaseResponse | CaseResponse[];
   expect:
@@ -169,8 +172,10 @@ function toRequestOptions(o: CaseOptions | undefined): RequestOptions {
 }
 
 let server: FakeServer;
+/** Added to the fake's fixed clock; 0 at the start of every case (`clock_advance_ms`). */
+let clockOffsetMs = 0;
 beforeAll(async () => {
-  server = await startFakeServer({ now: () => new Date(FAKE_NOW) });
+  server = await startFakeServer({ now: () => new Date(Date.parse(FAKE_NOW) + clockOffsetMs) });
 });
 afterAll(async () => {
   await server.close();
@@ -195,12 +200,16 @@ describe('conformance case files', () => {
 describe('conformance', () => {
   it.each(cases)('$data.name', async ({ data: c }) => {
     server.reset();
+    clockOffsetMs = 0;
     if (c.fake_state?.credits !== undefined) server.messaging.setCredits(c.fake_state.credits);
     const identity = structuredClone(FAKE_IDENTITY) as Me;
     identity.capabilities = { ...identity.capabilities, ...c.fake_state?.capabilities };
     server.setIdentity(identity);
     const steps = Array.isArray(c.server) ? c.server : [c.server];
-    server.enqueue(...steps.map(toScripted));
+    for (const step of steps) {
+      if (step.error_code !== undefined) server.enqueueError(step.error_code);
+      else server.enqueue(toScripted(step));
+    }
 
     const delays: number[] = [];
     const mv = new MagickVoice(c.client_options?.api_key ?? FAKE_API_KEY, {
@@ -217,6 +226,7 @@ describe('conformance', () => {
       // Setup outcomes are not checked (a setup send may be refused on purpose).
       await invoke(mv, call, toRequestOptions(call.options)).catch(() => undefined);
     }
+    clockOffsetMs += c.clock_advance_ms ?? 0;
     const before = server.requests.length;
     delays.length = 0;
 
@@ -248,6 +258,8 @@ describe('conformance', () => {
       if (want.details !== undefined) expect(got.details).toEqual(want.details);
     }
 
+    if (c.expect_fake_state?.credits !== undefined) expect(server.messaging.credits, 'credits').toBe(c.expect_fake_state.credits);
+    if (c.expect_fake_state?.message_count !== undefined) expect(server.messaging.messages, 'messages').toHaveLength(c.expect_fake_state.message_count);
     const requests: RecordedRequest[] = server.requests.slice(before);
     if (c.expect_request_lines !== undefined) {
       expect(requests.map((r) => ({ method: r.method, path: r.path, query: r.query }))).toEqual(c.expect_request_lines);

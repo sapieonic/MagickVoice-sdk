@@ -100,7 +100,9 @@ one, so a retry after a timeout or a 5xx never sends or charges twice.
   the client's own retries only: a second call is a second message. The generated key is on the
   result (`message.idempotencyKey`).
 
-Keys live 24 hours per API key. See [retries and idempotency](retries-and-idempotency.md).
+Replays last 24 hours per API key; after that a send's key still stays bound to its message, so
+the same key and body later returns the original message (`idempotentReplayed: true`) and sends
+and costs nothing. See [retries and idempotency](retries-and-idempotency.md).
 
 ## Following the status
 

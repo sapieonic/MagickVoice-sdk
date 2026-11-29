@@ -86,7 +86,8 @@ The fake checks what the API checks, in the same order:
 
    Like the API, the fake stores every answer except 402, 409, 429 and 5xx (and a `reset`): for
    those the claim is released and a retry with the same key runs again (takes the next queued
-   response, or the route). Keys are per API key, kept for `idempotencyTtlMs`.
+   response, or the route). Keys are per API key, kept for `idempotencyTtlMs` by the fake's
+   clock (`now`); a send stays bound to its message after that (below).
 
 Routes, when nothing is queued:
 
@@ -194,8 +195,8 @@ so a message sent between pages is neither repeated nor skipped. They refuse an
 unknown query parameter or a bad value with 400. Reads need `messaging.read` and sends
 `messaging.send` in the identity's `scopes` (else 403 `permission_denied`). An unknown id is 404.
 
-Refusals the state does not produce (a 5xx, a 429 with `Retry-After`, 403 `capability_disabled`,
-`rejected_by_provider`) are scripted per route with `method` and `path`:
+Refusals the state does not produce (a 5xx, a 429, `rejected_by_provider`) are scripted per
+route with `method` and `path`:
 
 ```ts
 server.enqueueError('validation_failed', {
@@ -208,6 +209,39 @@ server.enqueueError('rate_limited', { method: 'GET', path: '/integrations/v1/tem
 
 A queued response for `POST /messages` is taken only by a body that passes the 400 checks, and
 goes through the `Idempotency-Key` rules like the route's own answer.
+
+Scripting what the messaging service would answer to a send, as the API reports it:
+
+- **A 429**: `enqueueError('rate_limited')` without `retryAfter` carries `Retry-After: 30` when a
+  send takes it (`SEND_RETRY_AFTER_SECONDS`), because the API's 429 on a send always carries one
+  (the service's value, else 30). On any other route it has none, so the client's backoff
+  applies. `FakeMagickVoice.failNext('rate_limited')` does the same for `messages.send`.
+  `enqueue({ status: 429, ... })` sends exactly the headers you give.
+- **A 409 from the service** (a personal number not linked) is 422 `validation_failed`
+  `connection_inactive` to the client, never `conflict` (which means "the same key is still in
+  flight" and is retried): script `enqueueError('validation_failed', { method: 'POST', path:
+  '/integrations/v1/messages', details: { reason: 'connection_inactive' } })`, or mark the
+  connection inactive. `enqueueError('conflict')` stays the API's own in-flight 409.
+
+### The 24 h window, and after it
+
+The idempotency store keeps an answer for `idempotencyTtlMs` (24 h) by the fake's clock (`now`,
+on both fakes), so a test moves past it by moving the clock. After it, the key is free again,
+but a send stays bound to its message, as at the API (the messaging service de-duplicates on a
+key derived from the API key, the `Idempotency-Key` and the request, which never expires):
+
+- the same key **and body**: 201 with the original message as it is now and
+  `Idempotent-Replayed: true`; nothing is sent and no credit is used (the credit is still
+  reserved first, so with none left it is 402);
+- the same key with **another body**: a new send.
+
+```ts
+let now = Date.parse('2026-02-01T10:00:00Z');
+const server = await startFakeServer({ now: () => new Date(now) });
+const first = await mv.messages.send(body, { idempotencyKey: 'k' });
+now += 24 * 60 * 60 * 1000 + 1;
+const later = await mv.messages.send(body, { idempotencyKey: 'k' }); // later.id === first.id, replayed
+```
 
 ## Embedding: `createFakeHandler()`
 

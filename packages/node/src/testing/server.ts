@@ -78,7 +78,11 @@ export interface ScriptedError {
   /** Default: the contract's status for the code (500 for an unknown code). */
   status?: number;
   message?: string;
-  /** Sets `Retry-After` (seconds, or any string such as an HTTP date). */
+  /**
+   * Sets `Retry-After` (seconds, or any string such as an HTTP date). A `rate_limited` without one
+   * gets `Retry-After: 30` when a send (`POST /messages`) takes it, as the API's 429 on a send
+   * always carries one; on any other route it has none.
+   */
   retryAfter?: number | string;
   requestId?: string;
   details?: Record<string, unknown>;
@@ -173,6 +177,9 @@ export interface FakeServer extends Omit<FakeHandler, 'dispose'> {
 
 const V1 = '/integrations/v1';
 
+/** The `Retry-After` the API sends on a send's 429 when the messaging service gave none. */
+export const SEND_RETRY_AFTER_SECONDS = 30;
+
 /** A messaging route: which operation, its path id, and the scope it needs. */
 interface MessagingRoute {
   op: 'listConnections' | 'getConnection' | 'listTemplates' | 'getTemplate' | 'sendMessage' | 'listMessages' | 'getMessage';
@@ -260,6 +267,14 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
   const maxBodyBytes = options.maxBodyBytes ?? 1024 * 1024;
   const maxIdempotencyKeys = options.maxIdempotencyKeys ?? 1000;
   const idempotencyTtlMs = options.idempotencyTtlMs ?? 24 * 60 * 60 * 1000;
+  /** The fake's clock (`now`), also for the idempotency store's 24 h. */
+  const clock = (): number => (options.now ? options.now().getTime() : Date.now());
+  /** Errors from `enqueueError('rate_limited')` without `retryAfter`: a send's gets `Retry-After: 30`. */
+  const defaultRetryAfter = new WeakSet<ScriptedResponse>();
+  const withSendDefaults = (rec: RecordedRequest, scripted: ScriptedResponse): ScriptedResponse =>
+    defaultRetryAfter.has(scripted) && rec.method === 'POST' && rec.path === `${V1}/messages`
+      ? { ...scripted, headers: { ...scripted.headers, 'retry-after': String(SEND_RETRY_AFTER_SECONDS) } }
+      : scripted;
   const items = options.items ?? Array.from({ length: 7 }, (_, i) => ({ id: `item_${i + 1}` }));
   const messaging = new FakeMessaging({ ...(options.now ? { now: options.now } : {}), ...options.messaging });
   const queue: ScriptedResponse[] = [];
@@ -327,7 +342,7 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
 
   const me = (key: string): Me => (typeof identity === 'function' ? identity(key) : identity);
 
-  const route = (rec: RecordedRequest, key: string, requestId: string): ScriptedResponse => {
+  const route = (rec: RecordedRequest, key: string, requestId: string, sendKey?: string): ScriptedResponse => {
     const error = (status: number, code: string, message: string): ScriptedResponse => ({
       status,
       body: envelope(code, message, requestId),
@@ -349,7 +364,7 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     if (mr !== null) {
       const answer = <T>(outcome: FakeOutcome<T>, status = 200): ScriptedResponse =>
         outcome.ok
-          ? { status, body: outcome.value }
+          ? { status, body: outcome.value, ...(outcome.replayed ? { headers: { 'idempotent-replayed': 'true' } } : {}) }
           : { status: outcome.status, body: envelope(outcome.code, outcome.message, requestId, outcome.details) };
       switch (mr.op) {
         case 'listConnections':
@@ -366,7 +381,13 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
           return answer(messaging.retrieveMessage(mr.id!));
         case 'sendMessage':
           // The shape was checked before the Idempotency-Key (handle).
-          return answer(messaging.send(JSON.parse(rec.body), { capabilities: me(key).capabilities }), 201);
+          return answer(
+            messaging.send(JSON.parse(rec.body), {
+              capabilities: me(key).capabilities,
+              ...(sendKey === undefined ? {} : { sendKey }),
+            }),
+            201,
+          );
       }
     }
     if (isEcho(rec)) {
@@ -409,7 +430,7 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     if (!IDEMPOTENCY_KEY.test(idemKey)) {
       return fail(400, 'invalid_request', 'Idempotency-Key must be 1 to 255 printable ASCII characters.');
     }
-    const now = Date.now();
+    const now = clock();
     for (const [k, v] of idempotency) {
       if (now - v.at < idempotencyTtlMs) break; // oldest first: the rest are newer
       idempotency.delete(k);
@@ -441,14 +462,17 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
       idempotency.set(storeKey, {
         state: 'stored',
         hash,
-        at: Date.now(),
+        at: clock(),
         status: outcome.status,
         payload: outcome.payload,
         contentType: outcome.contentType,
       });
     };
-    if (index !== -1) send(res, null, queue.splice(index, 1)[0]!, finish);
-    else send(res, requestId, route(rec, key, requestId), finish);
+    // The messaging service de-duplicates a send on a key derived from the API key, the
+    // Idempotency-Key and the request: unlike the claim, it never expires.
+    const sendKey = createHash('sha256').update(`${key}\n${idemKey}\n${hash}`).digest('hex');
+    if (index !== -1) send(res, null, withSendDefaults(rec, queue.splice(index, 1)[0]!), finish);
+    else send(res, requestId, route(rec, key, requestId, sendKey), finish);
   };
 
   const handle = (req: IncomingMessage, res: ServerResponse, body: string, tooLarge: boolean): void => {
@@ -568,14 +592,17 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     const requestId = opts.requestId ?? `req_fake_scripted_${queue.length + 1}`;
     const headers: Record<string, string> = { 'x-request-id': requestId };
     if (opts.retryAfter !== undefined) headers['retry-after'] = String(opts.retryAfter);
-    queue.push({
+    const scripted: ScriptedResponse = {
       status,
       headers,
       body: envelope(code, opts.message ?? `Simulated ${code}.`, requestId, opts.details),
       ...(opts.delayMs === undefined ? {} : { delayMs: opts.delayMs }),
       ...(opts.method === undefined ? {} : { method: opts.method }),
       ...(opts.path === undefined ? {} : { path: opts.path }),
-    });
+    };
+    // The API's 429 on a send always carries Retry-After (the messaging service's, else 30).
+    if (code === 'rate_limited' && opts.retryAfter === undefined) defaultRetryAfter.add(scripted);
+    queue.push(scripted);
   };
   handler.addApiKey = (apiKey) => {
     apiKeys.add(apiKey);

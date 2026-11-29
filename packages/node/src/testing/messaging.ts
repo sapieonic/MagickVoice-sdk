@@ -151,7 +151,8 @@ export interface FakeRefusal {
   message: string;
   details?: Record<string, unknown>;
 }
-export type FakeOutcome<T> = { ok: true; value: T } | FakeRefusal;
+/** `replayed`: a send answered with the message an earlier send with the same `sendKey` recorded. */
+export type FakeOutcome<T> = { ok: true; value: T; replayed?: boolean } | FakeRefusal;
 
 /** Options of `setMessageStatus`. */
 export interface MessageStatusChange {
@@ -287,6 +288,13 @@ function parseLimit(raw: string | undefined): number | null {
 export interface FakeSendContext {
   /** The identity's capabilities: only an explicit `false` turns one off, as the API's kill switch reads it. */
   capabilities?: Record<string, boolean>;
+  /**
+   * What the messaging service de-duplicates a send on (the API derives it from the API key, the
+   * `Idempotency-Key` and the request hash). It never expires: a send with a `sendKey` that
+   * already recorded a message answers that message again (`replayed`), sends nothing and uses
+   * no credit, as the API does when a key is reused with the same body after its 24 h window.
+   */
+  sendKey?: string;
 }
 
 /**
@@ -300,6 +308,8 @@ export interface FakeSendContext {
 export class FakeMessaging {
   readonly #initial: Required<Omit<FakeMessagingOptions, 'now'>>;
   readonly #now: () => Date;
+  /** sendKey -> message id: the messaging service's own de-duplication, which never expires. */
+  readonly #bindings = new Map<string, string>();
   #connections: Connection[] = [];
   #templates: Template[] = [];
   #messages: Message[] = [];
@@ -325,6 +335,7 @@ export class FakeMessaging {
     this.#messages = initial.messages;
     this.#credits = initial.credits;
     this.#ids = 0;
+    this.#bindings.clear();
     return this;
   }
 
@@ -618,6 +629,11 @@ export class FakeMessaging {
     if (this.#credits !== null && this.#credits < 1) {
       return refuse(402, 'insufficient_credits', 'The account does not have enough credits to send this message.');
     }
+    // The messaging service's de-duplication: the API still reserves a credit (so the 402 above
+    // applies), then releases it when the service answers with the message it already has.
+    const boundId = context.sendKey === undefined ? undefined : this.#bindings.get(context.sendKey);
+    const bound = boundId === undefined ? undefined : this.#messages.find((m) => m.id === boundId);
+    if (bound !== undefined) return { ok: true, value: structuredClone(bound), replayed: true };
     if (this.#credits !== null) this.#credits -= 1;
     const at = this.#iso();
     const message: Message = {
@@ -637,6 +653,7 @@ export class FakeMessaging {
       failed_at: null,
     };
     this.#messages.push(message);
+    if (context.sendKey !== undefined) this.#bindings.set(context.sendKey, message.id);
     return { ok: true, value: structuredClone(message) };
   }
 

@@ -1,0 +1,71 @@
+{
+  "name": "messages_send_key_other_body_after_window",
+  "description": "After the 24 h window, the same Idempotency-Key with another body is a new send (it is another request), not idempotency_key_reused.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+919876543211",
+      "template": {
+        "name": "welcome",
+        "language": "en"
+      }
+    },
+    "options": {
+      "idempotency_key": "bound-2"
+    }
+  },
+  "setup": [
+    {
+      "method": "send_message",
+      "body": {
+        "connection_id": "c0000000-0000-4000-8000-000000000001",
+        "to": "+919876543210",
+        "template": {
+          "name": "payment_reminder",
+          "language": "en",
+          "variables": {
+            "customer_name": "Asha",
+            "amount": "1,250",
+            "button.0.1": "inv-9"
+          }
+        }
+      },
+      "options": {
+        "idempotency_key": "bound-2"
+      }
+    }
+  ],
+  "fake_state": {
+    "credits": 2
+  },
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "3e000000-0000-4000-8000-000000000002",
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "channel": "whatsapp",
+      "to": "+919876543211",
+      "type": "template",
+      "template": {
+        "name": "welcome",
+        "language": "en"
+      },
+      "status": "queued",
+      "failure": null,
+      "created_at": "2026-01-03T00:00:00.001Z",
+      "updated_at": "2026-01-03T00:00:00.001Z",
+      "sent_at": null,
+      "delivered_at": null,
+      "read_at": null,
+      "failed_at": null
+    },
+    "idempotent_replayed": false
+  },
+  "clock_advance_ms": 86400001,
+  "expect_fake_state": {
+    "credits": 0,
+    "message_count": 2
+  },
+  "expect_attempts": 1
+}

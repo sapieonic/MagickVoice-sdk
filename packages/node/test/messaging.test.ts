@@ -478,3 +478,58 @@ describe('the resources never show the key', () => {
     }
   });
 });
+
+describe('a send key stays bound to its message beyond the 24 h replay window', () => {
+  it('the same key and body later: the original message, replayed, nothing sent or charged', async () => {
+    let at = Date.parse('2026-02-01T10:00:00.000Z');
+    const clocked = await startFakeServer({ now: () => new Date(at) });
+    try {
+      const client = new MagickVoice(FAKE_API_KEY, { baseUrl: clocked.url, maxRetries: 0 });
+      clocked.messaging.setCredits(5);
+      const first = await client.messages.send(reminder, { idempotencyKey: 'bound-1' });
+      expect(clocked.messaging.credits).toBe(4);
+      clocked.messaging.setMessageStatus(first.id, 'delivered');
+
+      at += 24 * 60 * 60 * 1000 + 1; // the claim has expired
+      const later = await client.messages.send(reminder, { idempotencyKey: 'bound-1' });
+      expect(later.id).toBe(first.id);
+      expect(later.status).toBe('delivered'); // the message as it is now
+      expect(later.idempotentReplayed).toBe(true);
+      expect(clocked.messaging.credits).toBe(4);
+      expect(clocked.messaging.messages).toHaveLength(1);
+      // And it is stored again under the new claim.
+      const again = await client.messages.send(reminder, { idempotencyKey: 'bound-1' });
+      expect([again.id, again.idempotentReplayed]).toEqual([first.id, true]);
+
+      // After the window, another body with the same key is a new send (a new request hash).
+      at += 24 * 60 * 60 * 1000 + 1;
+      const other = await client.messages.send({ ...reminder, to: '+919876543211' }, { idempotencyKey: 'bound-1' });
+      expect(other.id).not.toBe(first.id);
+      expect(other.idempotentReplayed).toBe(false);
+      expect(clocked.messaging.credits).toBe(3);
+
+      // The credit is still reserved first: with none left, the reuse is 402.
+      at += 24 * 60 * 60 * 1000 + 1;
+      clocked.messaging.setCredits(0);
+      await expect(client.messages.send(reminder, { idempotencyKey: 'bound-1' })).rejects.toMatchObject({ code: 'insufficient_credits' });
+    } finally {
+      await clocked.close();
+    }
+  });
+});
+
+describe('a send s scripted 429 always carries Retry-After', () => {
+  it('enqueueError rate_limited without retryAfter: 30 s on a send, none elsewhere', async () => {
+    server.enqueueError('rate_limited', { method: 'POST', path: '/integrations/v1/messages' });
+    await mv.messages.send(reminder);
+    expect(delays).toEqual([30_000]);
+    delays = [];
+    server.enqueueError('rate_limited');
+    await mv.templates.list();
+    expect(delays).toEqual([250]);
+    delays = [];
+    server.enqueueError('rate_limited', { retryAfter: 4 });
+    await mv.messages.send(reminder);
+    expect(delays).toEqual([4000]);
+  });
+});

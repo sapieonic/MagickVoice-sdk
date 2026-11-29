@@ -31,11 +31,13 @@ behaviour change in one SDK lands with a case here, and every SDK passes it befo
 | `request.method` | `me`: the public `me()` method (GET `/integrations/v1/me`). `post_test_echo`: a POST to the fake's test-only route `/integrations/v1/_test/echo` through the SDK's low-level request call, with `request.body` (default `{}`). `list_connections`, `list_templates`, `list_messages`: the public list method with `request.params`, walked to the last page with the SDK's auto-pager. `get_connection`, `get_template`, `retrieve_message`: the public method with `request.id`. `send_message`: the public send with `request.body`. |
 | `request.params`, `request.id` | A list's filters and `limit` (the pager adds `cursor`), as given; the id of a get. |
 | `setup` | Calls made first, in order, with the same client and the same fields as `request`; their outcomes are not checked (a setup send may be refused on purpose). Every `expect_*` sees only the main request's requests and waits. |
+| `clock_advance_ms` | After `setup`, before the main request, the runner moves the fake's clock forward this much (the clock is fixed per case, see below). |
+| `expect_fake_state` | After the main request: `credits` (sends left), `message_count` (messages the fake holds). |
 | `fake_state` | Set on the fake after the reset, before `setup`: `credits` (sends left before 402 `insufficient_credits`; null, the default, is unlimited) and `capabilities` (merged over `FAKE_IDENTITY`'s; only an explicit `false` turns one off). The runner serves `FAKE_IDENTITY` with those capabilities on every case. |
 | `request.options` | Per-call options: `idempotency_key`, `timeout_ms`, `max_retries`. |
 | `request.override_headers` | Runner hook for cases about the fake's own refusals: on every attempt the runner's transport replaces these headers after the SDK built the request (a string sets it, `null` removes it). Stands in for a client that breaks the rules (no `Idempotency-Key`, an invalid one). |
 | `client_options` | Client construction: `api_key`, `timeout_ms`, `max_retries`. Unset means the SDK default. |
-| `server` | One response or a list. Each is `{ status (default 200), headers, body (JSON) or raw_body (text), delay_ms, stall_body_ms, reset, skip_auth }`. `reset: true` destroys the connection without answering; `stall_body_ms` sends status and headers at once and holds the body; `skip_auth: true` serves the response even to a key the fake does not accept. |
+| `server` | One response or a list. Each is `{ status (default 200), headers, body (JSON) or raw_body (text), delay_ms, stall_body_ms, reset, skip_auth }`. `reset: true` destroys the connection without answering; `stall_body_ms` sends status and headers at once and holds the body; `skip_auth: true` serves the response even to a key the fake does not accept. `{ error_code }` alone is the fake's own scripted error for that code (`enqueueError(code)`: the code's status, an `x-request-id`, the envelope; a `rate_limited` a send takes gets `Retry-After: 30`). |
 | `expect.result` | The call succeeds; the returned body deep-equals this (a list: every item of every page, in order). `request_id`, when present, is the request id the SDK exposes with the result (a list: the first page's). `idempotent_replayed`, when present (a send), is whether the SDK reports the answer as a stored replay (`Idempotent-Replayed: true`). |
 | `expect.error` | The call fails with exactly this: `class` (the most specific class name), `code`, `status` (null when no response arrived), `retryable`. `retry_after`, `request_id`, `details` are checked only when present. |
 | `expect_attempts` | Exactly this many HTTP requests reached the server. |
@@ -49,7 +51,9 @@ A runner in any language:
 
 1. Starts the fake server once (`startFakeServer()` from `@magickvoice/sdk/testing`, or a port
    of it) accepting the key `mvk_live_0123456789abcdef0123456789abcdef01234567`, with its clock
-   fixed at `2026-01-02T00:00:00.000Z` (`now`), so the timestamps it writes are exact.
+   fixed at `2026-01-02T00:00:00.000Z` (`now`), so the timestamps it writes are exact. The clock
+   also times the idempotency window (24 h); it starts each case at that instant and moves only
+   by `clock_advance_ms`.
 2. Per case: resets the fake (queue, recorded requests, idempotency store, claims in flight, the
    messaging state back to its fixtures with ids restarting), applies `fake_state`, queues the
    `server` responses in order. Each request takes the next queued response; when the queue is
@@ -107,6 +111,11 @@ HTTP attempt and during the wait between retries stops the call with no further 
 `packages/node/test/client.test.ts` and `retry.test.ts`).
 
 ## What is covered
+
+Messaging: a send's key bound to its message after the 24 h window (the same body replayed at no
+cost, another body sent anew); the messaging service's 409 as 422 `connection_inactive`, not
+retried; the fake's scripted `rate_limited` (`error_code`) with `Retry-After: 30` on a send and
+none on a list.
 
 Messaging (`connections_*`, `templates_*`, `messages_*`): list paging with the cursor and
 filters sent, gets, 404 on each get and on a send's connection, 401 and 403 on a list, 429 with

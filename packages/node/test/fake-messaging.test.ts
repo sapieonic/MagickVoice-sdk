@@ -220,3 +220,33 @@ describe('FakeMessaging', () => {
     expect([...p1.value.data, ...p2.value.data].map((x) => x.id)).toEqual([...ids].reverse());
   });
 });
+
+describe('FakeMagickVoice: the replay window and a send s 429', () => {
+  it('after 24 h the same key and body is the original message, replayed, at no cost', async () => {
+    let at = Date.parse('2026-03-01T00:00:00Z');
+    const fake = new FakeMagickVoice({ now: () => new Date(at), messaging: { credits: 2 } });
+    const first = await fake.messages.send(welcome, { idempotencyKey: 'w-1' });
+    at += 24 * 60 * 60 * 1000;
+    const later = await fake.messages.send(welcome, { idempotencyKey: 'w-1' });
+    expect([later.id, later.idempotentReplayed]).toEqual([first.id, true]);
+    expect(fake.messaging.credits).toBe(1);
+    // Within the new window the key holds that body; after it, another body is a new send.
+    await expect(fake.messages.send({ ...welcome, to: '+919876543299' }, { idempotencyKey: 'w-1' })).rejects.toMatchObject({
+      code: 'idempotency_key_reused',
+    });
+    at += 24 * 60 * 60 * 1000;
+    const other = await fake.messages.send({ ...welcome, to: '+919876543299' }, { idempotencyKey: 'w-1' });
+    expect(other.idempotentReplayed).toBe(false);
+    expect(fake.messaging.credits).toBe(0);
+  });
+
+  it('failNext rate_limited defaults retryAfter to 30 on a send only', async () => {
+    const fake = new FakeMagickVoice()
+      .failNext('rate_limited', { method: 'messages.send' })
+      .failNext('rate_limited', { method: 'me' })
+      .failNext('rate_limited', { method: 'messages.send', retryAfter: 2 });
+    await expect(fake.messages.send(welcome)).rejects.toMatchObject({ code: 'rate_limited', retryAfter: 30 });
+    await expect(fake.me()).rejects.toMatchObject({ code: 'rate_limited', retryAfter: null });
+    await expect(fake.messages.send(welcome)).rejects.toMatchObject({ retryAfter: 2 });
+  });
+});

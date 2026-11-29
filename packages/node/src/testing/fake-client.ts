@@ -23,7 +23,7 @@ import type {
 } from '@magickvoice/sdk';
 import { FakeMessaging } from './messaging.js';
 import type { FakeMessagingOptions, FakeOutcome, FakeRefusal } from './messaging.js';
-import { FAKE_IDENTITY, canonicalJson } from './server.js';
+import { FAKE_IDENTITY, SEND_RETRY_AFTER_SECONDS, canonicalJson } from './server.js';
 
 /** The public methods of the client, by name. */
 export type FakeMethod =
@@ -57,8 +57,10 @@ export interface FakeMagickVoiceOptions {
   apiKey?: string;
   /** The messaging state (default `FAKE_CONNECTIONS`, `FAKE_TEMPLATES`, no messages). */
   messaging?: FakeMessagingOptions;
-  /** The clock for message timestamps. Default `() => new Date()`. */
+  /** The clock for message timestamps and the idempotency window. Default `() => new Date()`. */
   now?: () => Date;
+  /** How long a send's answer is replayed under its key. Default 24 hours, as the API does. */
+  idempotencyTtlMs?: number;
 }
 
 /** `failNext`'s options: the error's fields, and optionally the one method it is for. */
@@ -69,7 +71,8 @@ export interface FailNextInit extends ErrorForCodeInit {
 
 const IDEMPOTENCY_KEY = /^[\x20-\x7e]{1,255}$/;
 
-type StoredSend = { hash: string; outcome: FakeOutcome<Message> };
+type StoredSend = { hash: string; outcome: FakeOutcome<Message>; at: number };
+type QueuedError = { error: MagickVoiceError } | { code: AnyErrorCode; init: ErrorForCodeInit; requestId: string };
 
 /**
  * An in-memory stand-in for `MagickVoice`: the same public methods, no network. It does not
@@ -87,13 +90,17 @@ export class FakeMagickVoice implements MagickVoiceClient {
   readonly connections: ConnectionsResource;
   readonly templates: TemplatesResource;
   readonly messages: MessagesResource;
-  readonly #errors: { error: MagickVoiceError; method: FakeMethod | undefined }[] = [];
+  readonly #errors: (QueuedError & { method: FakeMethod | undefined })[] = [];
+  readonly #now: () => Date;
+  readonly #ttlMs: number;
   readonly #sends = new Map<string, StoredSend>();
   #counter = 0;
 
   constructor(options: FakeMagickVoiceOptions = {}) {
     if (options.apiKey !== undefined) new MagickVoice(options.apiKey);
     this.identity = structuredClone(options.identity ?? (FAKE_IDENTITY as Me));
+    this.#now = options.now ?? (() => new Date());
+    this.#ttlMs = options.idempotencyTtlMs ?? 24 * 60 * 60 * 1000;
     this.messaging = new FakeMessaging({ ...(options.now ? { now: options.now } : {}), ...options.messaging });
     const m = this.messaging;
     this.connections = {
@@ -132,10 +139,13 @@ export class FakeMagickVoice implements MagickVoiceClient {
    */
   failNext(error: MagickVoiceError | AnyErrorCode, init: FailNextInit = {}): this {
     const { method, ...rest } = init;
-    this.#errors.push({
-      error: error instanceof MagickVoiceError ? error : errorForCode(error, { requestId: this.#nextRequestId(), ...rest }),
-      method,
-    });
+    // A code is built when it is thrown, so a send's `rate_limited` can take the API's default
+    // Retry-After (30) when none is given.
+    this.#errors.push(
+      error instanceof MagickVoiceError
+        ? { error, method }
+        : { code: error, init: rest, requestId: this.#nextRequestId(), method },
+    );
     return this;
   }
 
@@ -158,7 +168,18 @@ export class FakeMagickVoice implements MagickVoiceClient {
     this.calls.push(call);
     if (call.options?.signal?.aborted) throw call.options.signal.reason;
     const index = this.#errors.findIndex((e) => e.method === undefined || e.method === call.method);
-    if (index !== -1) throw this.#errors.splice(index, 1)[0]!.error;
+    if (index === -1) return;
+    const queued = this.#errors.splice(index, 1)[0]!;
+    if ('error' in queued) throw queued.error;
+    const retryAfter =
+      queued.init.retryAfter === undefined && queued.code === 'rate_limited' && call.method === 'messages.send'
+        ? SEND_RETRY_AFTER_SECONDS
+        : queued.init.retryAfter;
+    throw errorForCode(queued.code, {
+      requestId: queued.requestId,
+      ...queued.init,
+      ...(retryAfter === undefined ? {} : { retryAfter }),
+    });
   }
 
   #checkScope(scope: Scope): void {
@@ -233,18 +254,25 @@ export class FakeMagickVoice implements MagickVoiceClient {
     if (shape !== null) throw this.#refusal(shape);
 
     const hash = canonicalJson(body);
-    const stored = this.#sends.get(idempotencyKey);
+    const now = this.#now().getTime();
+    let stored = this.#sends.get(idempotencyKey);
+    if (stored !== undefined && now - stored.at >= this.#ttlMs) {
+      this.#sends.delete(idempotencyKey);
+      stored = undefined;
+    }
     if (stored !== undefined && stored.hash !== hash) {
       throw errorForCode('idempotency_key_reused', {
         message: 'This Idempotency-Key was already used with a different request.',
         requestId: this.#nextRequestId(),
       });
     }
-    const replayed = stored !== undefined;
-    const outcome = stored?.outcome ?? this.messaging.send(body, { capabilities: this.identity.capabilities });
+    const outcome =
+      stored?.outcome ??
+      this.messaging.send(body, { capabilities: this.identity.capabilities, sendKey: `${idempotencyKey}\n${hash}` });
+    const replayed = stored !== undefined || (outcome.ok && outcome.replayed === true);
     // As the API: every answer after the claim is stored (404, 403 capability_disabled, 422)
     // except 402 (and 409, 429, 5xx, which this fake never makes).
-    if (!replayed && (outcome.ok || outcome.status !== 402)) this.#sends.set(idempotencyKey, { hash, outcome });
+    if (stored === undefined && (outcome.ok || outcome.status !== 402)) this.#sends.set(idempotencyKey, { hash, outcome, at: now });
     if (!outcome.ok) throw this.#refusal(outcome);
     const data = structuredClone(outcome.value);
     for (const [name, value] of Object.entries({ requestId: this.#nextRequestId(), idempotentReplayed: replayed, idempotencyKey })) {

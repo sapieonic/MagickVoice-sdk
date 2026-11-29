@@ -21,10 +21,15 @@ expect(fake.calls).toEqual([{ method: 'me', options: undefined }]);
 - `failNext(code | error, { status?, message?, retryAfter?, requestId?, details?, method? })`
   queues an error for the next call (with `method`, e.g. `'messages.send'`, for the next call of
   that method only); it is built exactly as the real client would build it (same class, status
-  and `retryable`). The fake does not retry: a queued error is the final outcome.
+  and `retryable`). The fake does not retry: a queued error is the final outcome. On
+  `messages.send` it is the endpoint's answer, as a queued response is on the fake server: it
+  is taken only by a send that holds its `Idempotency-Key` claim (a replay never takes one), and
+  it is stored and replayed under that key like any answer, unless it is a 402, 409, 429, 5xx
+  or connection error, which release the key.
 - `calls` (`{ method, options, id?, params?, body?, idempotencyKey? }`; a list records one call
   per page), `setIdentity(me)`, `reset()`.
-- `new FakeMagickVoice({ apiKey })` checks the key with the real rules.
+- `new FakeMagickVoice({ apiKey })` checks the key with the real rules. Idempotency keys are
+  per API key (this one, else `FAKE_API_KEY`), in the same store type the fake server uses.
 
 Messaging answers from `fake.messaging`, a `FakeMessaging` (below), under the API's rules: the
 scopes and capabilities of `identity`, the 400 body checks, 404, 402 and the 422 reasons (in the

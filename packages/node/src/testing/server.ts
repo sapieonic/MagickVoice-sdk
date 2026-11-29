@@ -1,9 +1,19 @@
-import { createHash } from 'node:crypto';
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { ERROR_CODES, isKnownErrorCode } from '@magickvoice/sdk';
 import type { AnyErrorCode, Me, Scope } from '@magickvoice/sdk';
+import {
+  FakeIdempotencyStore,
+  IDEMPOTENCY_IN_FLIGHT_MESSAGE,
+  IDEMPOTENCY_KEY,
+  IDEMPOTENCY_KEY_INVALID_MESSAGE,
+  IDEMPOTENCY_KEY_MISSING_MESSAGE,
+  IDEMPOTENCY_KEY_REUSED_MESSAGE,
+  apiKeyHash,
+  requestHash,
+  sendKeyFor,
+} from './idempotency.js';
 import { FakeMessaging } from './messaging.js';
 import type { FakeMessagingOptions, FakeOutcome } from './messaging.js';
 
@@ -210,48 +220,6 @@ function messagingRoute(method: string, path: string): MessagingRoute | null {
   return id === undefined ? { op: list, scope: 'messaging.read' } : { op: get, id, scope: 'messaging.read' };
 }
 
-/** The API's rule for an `Idempotency-Key`: 1 to 255 printable ASCII characters. */
-const IDEMPOTENCY_KEY = /^[\x20-\x7e]{1,255}$/;
-
-/**
- * Answers the API does not store under an `Idempotency-Key`: they mean "this did not happen" (or,
- * for 402, "run it again after a top-up"), so the claim is released and a retry runs afresh.
- */
-function releasesClaim(status: number): boolean {
-  return status >= 500 || status === 402 || status === 409 || status === 429;
-}
-
-/** JSON with object keys sorted at every depth, as the API hashes a request body. */
-export function canonicalJson(value: unknown): string {
-  if (value === undefined) return 'null';
-  if (value === null || typeof value !== 'object') return JSON.stringify(value);
-  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
-  const record = value as Record<string, unknown>;
-  const entries = Object.keys(record)
-    .sort()
-    .filter((k) => record[k] !== undefined)
-    .map((k) => `${JSON.stringify(k)}:${canonicalJson(record[k])}`);
-  return `{${entries.join(',')}}`;
-}
-
-/** "Same request" as the API decides it: method, path with query, and the body's value. */
-function requestHash(method: string, pathAndQuery: string, body: string): string {
-  let canonical: string;
-  if (body === '') canonical = 'null';
-  else {
-    try {
-      canonical = canonicalJson(JSON.parse(body));
-    } catch {
-      canonical = `raw:${body}`;
-    }
-  }
-  return createHash('sha256').update(`${method}\n${pathAndQuery}\n${canonical}`).digest('hex');
-}
-
-type IdempotencyEntry =
-  | { state: 'in_flight'; hash: string; at: number }
-  | { state: 'stored'; hash: string; at: number; status: number; payload: string; contentType: string | null };
-
 /** What `send` reports once an answer is complete (or the connection was reset instead). */
 type Outcome = { reset: true } | { reset: false; status: number; payload: string; contentType: string | null };
 
@@ -265,10 +233,15 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
   const testRoutes = options.testRoutes ?? false;
   const maxRecorded = options.maxRecordedRequests ?? 1000;
   const maxBodyBytes = options.maxBodyBytes ?? 1024 * 1024;
-  const maxIdempotencyKeys = options.maxIdempotencyKeys ?? 1000;
-  const idempotencyTtlMs = options.idempotencyTtlMs ?? 24 * 60 * 60 * 1000;
   /** The fake's clock (`now`), also for the idempotency store's 24 h. */
   const clock = (): number => (options.now ? options.now().getTime() : Date.now());
+  /** A stored answer: what the API replays byte for byte. */
+  type StoredAnswer = { status: number; payload: string; contentType: string | null };
+  const idempotency = new FakeIdempotencyStore<StoredAnswer>({
+    ...(options.maxIdempotencyKeys === undefined ? {} : { maxKeys: options.maxIdempotencyKeys }),
+    ...(options.idempotencyTtlMs === undefined ? {} : { ttlMs: options.idempotencyTtlMs }),
+    clock,
+  });
   /** Errors from `enqueueError('rate_limited')` without `retryAfter`: a send's gets `Retry-After: 30`. */
   const defaultRetryAfter = new WeakSet<ScriptedResponse>();
   const withSendDefaults = (rec: RecordedRequest, scripted: ScriptedResponse): ScriptedResponse =>
@@ -280,7 +253,6 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
   const queue: ScriptedResponse[] = [];
   const requests: RecordedRequest[] = [];
   const timers = new Set<NodeJS.Timeout>();
-  const idempotency = new Map<string, IdempotencyEntry>();
   let counter = 0;
 
   /**
@@ -424,54 +396,23 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     const fail = (status: number, code: string, message: string): void =>
       send(res, requestId, { status, body: envelope(code, message, requestId) });
     const idemKey = rec.headers['idempotency-key'];
-    if (idemKey === undefined) {
-      return fail(400, 'invalid_request', 'The Idempotency-Key header is required on every POST.');
-    }
-    if (!IDEMPOTENCY_KEY.test(idemKey)) {
-      return fail(400, 'invalid_request', 'Idempotency-Key must be 1 to 255 printable ASCII characters.');
-    }
-    const now = clock();
-    for (const [k, v] of idempotency) {
-      if (now - v.at < idempotencyTtlMs) break; // oldest first: the rest are newer
-      idempotency.delete(k);
-    }
-    // Per API key, without holding the key itself: its hash.
-    const storeKey = `${createHash('sha256').update(key).digest('hex')}\n${idemKey}`;
+    if (idemKey === undefined) return fail(400, 'invalid_request', IDEMPOTENCY_KEY_MISSING_MESSAGE);
+    if (!IDEMPOTENCY_KEY.test(idemKey)) return fail(400, 'invalid_request', IDEMPOTENCY_KEY_INVALID_MESSAGE);
+    const keyHash = apiKeyHash(key);
     const hash = requestHash(rec.method, pathAndQuery, rec.body);
-    const existing = idempotency.get(storeKey);
-    if (existing && existing.hash !== hash) {
-      return fail(409, 'idempotency_key_reused', 'This Idempotency-Key was already used with a different request.');
-    }
-    if (existing?.state === 'in_flight') {
-      return fail(409, 'conflict', 'A request with this Idempotency-Key is still in progress.');
-    }
-    if (existing?.state === 'stored') {
+    const begun = idempotency.begin(keyHash, idemKey, hash);
+    if (begun.kind === 'reused') return fail(409, 'idempotency_key_reused', IDEMPOTENCY_KEY_REUSED_MESSAGE);
+    if (begun.kind === 'in_flight') return fail(409, 'conflict', IDEMPOTENCY_IN_FLIGHT_MESSAGE);
+    if (begun.kind === 'replay') {
       const headers: Record<string, string> = { 'idempotent-replayed': 'true' };
-      if (existing.contentType !== null) headers['content-type'] = existing.contentType;
-      return send(res, requestId, { status: existing.status, rawBody: existing.payload, headers });
+      if (begun.answer.contentType !== null) headers['content-type'] = begun.answer.contentType;
+      return send(res, requestId, { status: begun.answer.status, rawBody: begun.answer.payload, headers });
     }
-
-    const claim: IdempotencyEntry = { state: 'in_flight', hash, at: now };
-    idempotency.set(storeKey, claim);
-    while (idempotency.size > maxIdempotencyKeys) idempotency.delete(idempotency.keys().next().value as string);
-    const finish = (outcome: Outcome): void => {
-      // Only this claim's own answer may store or release it: after a reset(), or once the claim
-      // was evicted and the key claimed afresh, the late answer touches nothing.
-      if (idempotency.get(storeKey) !== claim) return;
-      idempotency.delete(storeKey);
-      if (outcome.reset || releasesClaim(outcome.status)) return;
-      idempotency.set(storeKey, {
-        state: 'stored',
-        hash,
-        at: clock(),
-        status: outcome.status,
-        payload: outcome.payload,
-        contentType: outcome.contentType,
-      });
-    };
-    // The messaging service de-duplicates a send on a key derived from the API key, the
-    // Idempotency-Key and the request: unlike the claim, it never expires.
-    const sendKey = createHash('sha256').update(`${key}\n${idemKey}\n${hash}`).digest('hex');
+    const finish = (outcome: Outcome): void =>
+      outcome.reset
+        ? idempotency.finish(begun.claim, null, { status: 0, payload: '', contentType: null })
+        : idempotency.finish(begun.claim, outcome.status, outcome);
+    const sendKey = sendKeyFor(keyHash, idemKey, hash);
     if (index !== -1) send(res, null, withSendDefaults(rec, queue.splice(index, 1)[0]!), finish);
     else send(res, requestId, route(rec, key, requestId, sendKey), finish);
   };

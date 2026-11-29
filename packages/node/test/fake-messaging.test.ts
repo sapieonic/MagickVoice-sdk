@@ -301,3 +301,47 @@ describe('review fixes', () => {
     });
   });
 });
+
+describe('FakeMagickVoice shares the API idempotency rules with the server fake', () => {
+  it('a scripted 422 on a send is stored under its key and replayed, as the API does', async () => {
+    const fake = new FakeMagickVoice().failNext('validation_failed', {
+      method: 'messages.send',
+      details: { reason: 'rejected_by_provider' },
+    });
+    const first = await caught<ValidationError>(fake.messages.send(welcome, { idempotencyKey: 'scripted-422' }));
+    expect(first.details).toEqual({ reason: 'rejected_by_provider' });
+    // The same key and body: the stored 422 again, with a new request id; nothing sent.
+    const again = await caught<ValidationError>(fake.messages.send(welcome, { idempotencyKey: 'scripted-422' }));
+    expect(again).toBeInstanceOf(ValidationError);
+    expect(again).toMatchObject({ code: 'validation_failed', status: 422, details: { reason: 'rejected_by_provider' } });
+    expect(again.requestId).not.toBe(first.requestId);
+    await expect(fake.messages.send({ ...welcome, to: '+919876543299' }, { idempotencyKey: 'scripted-422' })).rejects.toMatchObject({
+      code: 'idempotency_key_reused',
+    });
+    expect(fake.messaging.messages).toHaveLength(0);
+  });
+
+  it('a replay never takes a queued error; a scripted 5xx, 429 or 402 releases the key', async () => {
+    const fake = new FakeMagickVoice();
+    await fake.messages.send(welcome, { idempotencyKey: 'r1' });
+    fake.failNext('internal_error', { method: 'messages.send' });
+    const replay = await fake.messages.send(welcome, { idempotencyKey: 'r1' });
+    expect(replay.idempotentReplayed).toBe(true);
+    // The queued error is still there for the next send that holds a claim, and it releases it.
+    await expect(fake.messages.send(welcome, { idempotencyKey: 'r2' })).rejects.toMatchObject({ code: 'internal_error' });
+    fake.failNext('rate_limited', { method: 'messages.send' }).failNext('insufficient_credits', { method: 'messages.send' });
+    await expect(fake.messages.send(welcome, { idempotencyKey: 'r2' })).rejects.toMatchObject({ code: 'rate_limited' });
+    await expect(fake.messages.send(welcome, { idempotencyKey: 'r2' })).rejects.toMatchObject({ code: 'insufficient_credits' });
+    const sent = await fake.messages.send(welcome, { idempotencyKey: 'r2' });
+    expect(sent.idempotentReplayed).toBe(false);
+  });
+
+  it('the key space is per API key, as the API s', async () => {
+    const other = 'mvk_live_' + 'b'.repeat(40);
+    const a = new FakeMagickVoice({ apiKey: other });
+    await a.messages.send(welcome, { idempotencyKey: 'k' });
+    await expect(a.messages.send({ ...welcome, to: '+919876543299' }, { idempotencyKey: 'k' })).rejects.toMatchObject({
+      code: 'idempotency_key_reused',
+    });
+  });
+});

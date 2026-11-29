@@ -1,7 +1,15 @@
 import { describe, expect, it } from 'vitest';
-import { ConflictError, MagickVoiceConfigError, Page, PagePromise, ValidationError } from '../src/index.js';
-import type { MagickVoiceClient, SendMessageParams } from '../src/index.js';
-import { FAKE_CONNECTIONS, FAKE_IDENTITY, FAKE_TEMPLATES, FakeMagickVoice, FakeMessaging } from '../src/testing/index.js';
+import { ConflictError, MagickVoice, MagickVoiceConfigError, Page, PagePromise, ValidationError } from '../src/index.js';
+import type { MagickVoiceClient, Scope, SendMessageParams } from '../src/index.js';
+import {
+  FAKE_API_KEY,
+  FAKE_CONNECTIONS,
+  FAKE_IDENTITY,
+  FAKE_TEMPLATES,
+  FakeMagickVoice,
+  FakeMessaging,
+  startFakeServer,
+} from '../src/testing/index.js';
 import { caught } from './helpers/fetch.js';
 
 const NOW = new Date('2026-03-01T09:30:00.000Z');
@@ -358,6 +366,68 @@ describe('FakeMagickVoice reads need messaging.read', () => {
       () => fake.messages.retrieve('3e000000-0000-4000-8000-000000000001'),
     ]) {
       await expect(call()).rejects.toMatchObject({ code: 'permission_denied', details: { required_scope: 'messaging.read' } });
+    }
+  });
+});
+
+describe('both fakes take a queued error only after the scope and body checks', () => {
+  /** One script, run against FakeMagickVoice and against the real client over startFakeServer. */
+  async function script(client: MagickVoiceClient, queue: (code: 'rate_limited') => void, setScopes: (s: Scope[]) => void) {
+    const outcome = (p: Promise<unknown>) =>
+      p.then(
+        () => 'ok',
+        (e: { code: string; status: number }) => `${e.status} ${e.code}`,
+      );
+    const seen: string[] = [];
+    setScopes(['messaging.send']);
+    queue('rate_limited');
+    for (const call of [
+      () => client.connections.list(),
+      () => client.connections.get(BUSINESS),
+      () => client.templates.list(),
+      () => client.templates.get(FAKE_TEMPLATES[0]!.id),
+      () => client.messages.list(),
+      () => client.messages.retrieve('3e000000-0000-4000-8000-000000000001'),
+    ]) {
+      seen.push(await outcome(Promise.resolve(call())));
+    }
+    setScopes(['messaging.send', 'messaging.read']);
+    // A send the request schema refuses leaves the queued error queued too.
+    seen.push(await outcome(client.messages.send({} as SendMessageParams)));
+    // The first call that passes its checks takes it.
+    seen.push(await outcome(Promise.resolve(client.connections.list())));
+    seen.push(await outcome(Promise.resolve(client.connections.list())));
+    return seen;
+  }
+  const want = [
+    ...Array<string>(6).fill('403 permission_denied'),
+    '400 invalid_request',
+    '429 rate_limited',
+    'ok',
+  ];
+
+  it('FakeMagickVoice', async () => {
+    const fake = new FakeMagickVoice();
+    const seen = await script(
+      fake,
+      (code) => fake.failNext(code),
+      (scopes) => fake.setIdentity({ ...structuredClone(FAKE_IDENTITY), scopes }),
+    );
+    expect(seen).toEqual(want);
+  });
+
+  it('startFakeServer, through the real client', async () => {
+    const server = await startFakeServer();
+    try {
+      const mv = new MagickVoice(FAKE_API_KEY, { baseUrl: server.url, maxRetries: 0 });
+      const seen = await script(
+        mv,
+        (code) => server.enqueueError(code),
+        (scopes) => server.setIdentity({ ...structuredClone(FAKE_IDENTITY), scopes }),
+      );
+      expect(seen).toEqual(want);
+    } finally {
+      await server.close();
     }
   });
 });

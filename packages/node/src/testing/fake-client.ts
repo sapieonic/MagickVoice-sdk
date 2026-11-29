@@ -115,7 +115,10 @@ export class FakeMagickVoice implements MagickVoiceClient {
   }
 
   async me(options?: RequestOptions): Promise<WithRequestId<Me>> {
-    this.#begin({ method: 'me', options }, operationNamed('me'));
+    const op = operationNamed('me');
+    this.#begin({ method: 'me', options });
+    this.#checkScope(op);
+    this.#takeQueuedError(op);
     const data = structuredClone(this.identity);
     Object.defineProperty(data, 'requestId', { value: this.#nextRequestId(), enumerable: false });
     return data as WithRequestId<Me>;
@@ -153,13 +156,31 @@ export class FakeMagickVoice implements MagickVoiceClient {
     return this;
   }
 
-  /**
-   * Records the call and honours an abort. Then a queued error for it is thrown, except for an
-   * idempotent operation (a send), which takes its queued error only once it holds its claim.
-   */
-  #begin(call: FakeCall, op: Operation): void {
+  /** Records the call and honours an abort. */
+  #begin(call: FakeCall): void {
     this.calls.push(call);
     if (call.options?.signal?.aborted) throw call.options.signal.reason;
+  }
+
+  /** As the API: an operation's scope is checked first (403 `permission_denied`). */
+  #checkScope(op: Operation): void {
+    if (op.scope !== undefined && !this.identity.scopes.includes(op.scope)) {
+      throw this.#refusal({
+        ok: false,
+        status: 403,
+        code: 'permission_denied',
+        message: `This integration key does not have the "${op.scope}" scope.`,
+        details: { required_scope: op.scope },
+      });
+    }
+  }
+
+  /**
+   * A non-idempotent operation's queued error, thrown once its scope and body checks passed (as
+   * the fake server takes a queued response only then). An idempotent one (a send) takes its
+   * queued error only once it holds its claim.
+   */
+  #takeQueuedError(op: Operation): void {
     if (op.idempotent) return;
     const error = this.#takeError(op);
     if (error !== undefined) throw error;
@@ -228,20 +249,13 @@ export class FakeMagickVoice implements MagickVoiceClient {
         ...(method === 'GET' && id === undefined ? { params: structuredClone(params) } : {}),
         ...(method === 'POST' ? { body: wire, idempotencyKey: idempotencyKey! } : {}),
       },
-      op,
     );
-    if (op.scope !== undefined && !this.identity.scopes.includes(op.scope)) {
-      throw this.#refusal({
-        ok: false,
-        status: 403,
-        code: 'permission_denied',
-        message: `This integration key does not have the "${op.scope}" scope.`,
-        details: { required_scope: op.scope },
-      });
-    }
-    // As the API: the body's schema before the key, so a refusal is not stored.
+    // As the API and the fake server: the scope, then the body's schema (before the key, so a
+    // refusal is not stored), and only then a queued error, which stays queued on a refusal.
+    this.#checkScope(op);
     const problem = op.checkBody?.(wire);
     if (problem) throw this.#refusal(problem);
+    this.#takeQueuedError(op);
 
     // As the query string carries them: strings, without undefined or null.
     const query: Record<string, string> = {};

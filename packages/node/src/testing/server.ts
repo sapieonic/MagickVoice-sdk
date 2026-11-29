@@ -221,8 +221,6 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
   const timers = new Set<NodeJS.Timeout>();
   const idempotency = new Map<string, IdempotencyEntry>();
   let counter = 0;
-  // Bumped by reset(): an answer still pending from before it neither stores nor releases.
-  let epoch = 0;
 
   /**
    * Sends `scripted`. `onDone` runs once the answer is complete, whether or not the client is
@@ -362,10 +360,10 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     const claim: IdempotencyEntry = { state: 'in_flight', hash, at: now };
     idempotency.set(storeKey, claim);
     while (idempotency.size > maxIdempotencyKeys) idempotency.delete(idempotency.keys().next().value as string);
-    const claimEpoch = epoch;
     const finish = (outcome: Outcome): void => {
-      // Only this claim's own answer may store or release it (not one from before a reset).
-      if (claimEpoch !== epoch || idempotency.get(storeKey) !== claim) return;
+      // Only this claim's own answer may store or release it: after a reset(), or once the claim
+      // was evicted and the key claimed afresh, the late answer touches nothing.
+      if (idempotency.get(storeKey) !== claim) return;
       idempotency.delete(storeKey);
       if (outcome.reset || releasesClaim(outcome.status)) return;
       idempotency.set(storeKey, {
@@ -489,7 +487,6 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     requests.length = 0;
     idempotency.clear();
     counter = 0;
-    epoch += 1;
   };
   handler.dispose = () => {
     for (const timer of timers) clearTimeout(timer);

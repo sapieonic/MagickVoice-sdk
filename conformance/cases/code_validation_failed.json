@@ -1,0 +1,66 @@
+{
+  "name": "code_validation_failed",
+  "description": "422 validation_failed maps to ValidationError, not retryable: one attempt even with the default retries.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 422,
+      "headers": {
+        "x-request-id": "req_validation_failed"
+      },
+      "body": {
+        "error": {
+          "code": "validation_failed",
+          "message": "Example validation_failed.",
+          "request_id": "req_validation_failed"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "messaging.whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "validation_failed",
+      "status": 422,
+      "retryable": false,
+      "retry_after": null,
+      "request_id": "req_validation_failed"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

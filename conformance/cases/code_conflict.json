@@ -1,0 +1,69 @@
+{
+  "name": "code_conflict",
+  "description": "409 conflict maps to ConflictError and is retryable (the same key is still in flight); with max_retries 0 it is thrown after one attempt.",
+  "request": {
+    "method": "me"
+  },
+  "client_options": {
+    "max_retries": 0
+  },
+  "server": [
+    {
+      "status": 409,
+      "headers": {
+        "x-request-id": "req_conflict"
+      },
+      "body": {
+        "error": {
+          "code": "conflict",
+          "message": "Example conflict.",
+          "request_id": "req_conflict"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "messaging.whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "ConflictError",
+      "code": "conflict",
+      "status": 409,
+      "retryable": true,
+      "retry_after": null,
+      "request_id": "req_conflict"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

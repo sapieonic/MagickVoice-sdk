@@ -1,0 +1,150 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://magickvoice.com/sdk/conformance/case.schema.json",
+  "title": "MagickVoice SDK conformance case",
+  "description": "One language-neutral case: what the fake server answers, what the SDK is asked to do, and what it must produce. See conformance/README.md for how a runner executes it.",
+  "type": "object",
+  "additionalProperties": false,
+  "required": ["name", "description", "request", "server", "expect"],
+  "properties": {
+    "name": {
+      "description": "Unique; equals the file name without .json.",
+      "type": "string",
+      "pattern": "^[a-z0-9_]+$"
+    },
+    "description": { "type": "string", "minLength": 1 },
+    "request": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["method"],
+      "properties": {
+        "method": {
+          "description": "me: GET /integrations/v1/me through the public method. post_test_echo: POST /integrations/v1/_test/echo through the SDK's low-level request (test-only route on the fake).",
+          "enum": ["me", "post_test_echo"]
+        },
+        "body": { "description": "JSON body for post_test_echo (default {})." },
+        "options": { "$ref": "#/$defs/requestOptions" },
+        "override_headers": {
+          "description": "Runner hook, for cases about the fake's own refusals: on every attempt the runner's transport replaces these request headers after the SDK built the request (lower-case names; a string sets the header, null removes it). Stands in for a client that does not follow the rules.",
+          "type": "object",
+          "propertyNames": { "pattern": "^[a-z0-9-]+$" },
+          "additionalProperties": { "type": ["string", "null"] }
+        }
+      }
+    },
+    "client_options": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "api_key": { "type": "string", "description": "Default: the fake's key mvk_live_0123456789abcdef0123456789abcdef01234567." },
+        "timeout_ms": { "type": "integer", "minimum": 1 },
+        "max_retries": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "server": {
+      "description": "Responses queued on the fake server, consumed one per request in order. When the queue is empty the fake answers with its normal routes.",
+      "oneOf": [
+        { "$ref": "#/$defs/response" },
+        { "type": "array", "items": { "$ref": "#/$defs/response" } }
+      ]
+    },
+    "expect": {
+      "oneOf": [
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["result"],
+          "properties": {
+            "result": { "description": "Deep-equal to the parsed response body the SDK returns." },
+            "request_id": { "type": ["string", "null"], "description": "The request id the SDK exposes with the result." }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["error"],
+          "properties": {
+            "error": {
+              "type": "object",
+              "additionalProperties": false,
+              "required": ["class", "code", "status", "retryable"],
+              "properties": {
+                "class": {
+                  "description": "Exact (most specific) class name.",
+                  "enum": [
+                    "APIError",
+                    "AuthenticationError",
+                    "PermissionDeniedError",
+                    "InsufficientCreditsError",
+                    "ValidationError",
+                    "NotFoundError",
+                    "RateLimitError",
+                    "ConflictError",
+                    "APIConnectionError",
+                    "APITimeoutError"
+                  ]
+                },
+                "code": { "type": "string" },
+                "status": { "type": ["integer", "null"] },
+                "retryable": { "type": "boolean" },
+                "retry_after": { "type": ["number", "null"], "description": "Checked only when present." },
+                "request_id": { "type": ["string", "null"], "description": "Checked only when present." },
+                "details": { "type": ["object", "null"], "description": "Checked only when present." }
+              }
+            }
+          }
+        }
+      ]
+    },
+    "expect_attempts": {
+      "type": "integer",
+      "minimum": 0,
+      "description": "Exactly this many HTTP requests reached the fake server."
+    },
+    "expect_delays_ms": {
+      "type": "array",
+      "items": { "type": "integer", "minimum": 0 },
+      "description": "Exactly these waits between attempts, with the runner's random source fixed at 0.5."
+    },
+    "expect_requests": {
+      "type": "object",
+      "additionalProperties": false,
+      "description": "Checks on every request the fake received. Header names are lower-case. The fake records authorization redacted (Bearer + the key's first 15 and last 4 characters).",
+      "properties": {
+        "present": { "type": "array", "items": { "type": "string" } },
+        "absent": { "type": "array", "items": { "type": "string" } },
+        "equal": { "type": "object", "additionalProperties": { "type": "string" } },
+        "match": { "type": "object", "additionalProperties": { "type": "string", "description": "ECMAScript / Python-compatible regex." } },
+        "authorized": { "type": "boolean", "description": "Whether every request carried a bearer key the fake accepts." },
+        "same_across_attempts": { "type": "array", "items": { "type": "string" } },
+        "body_same_across_attempts": { "type": "boolean" }
+      }
+    }
+  },
+  "$defs": {
+    "requestOptions": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "idempotency_key": { "type": "string" },
+        "timeout_ms": { "type": "integer", "minimum": 1 },
+        "max_retries": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "response": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "status": { "type": "integer", "minimum": 100, "maximum": 599, "description": "Default 200." },
+        "headers": { "type": "object", "additionalProperties": { "type": "string" } },
+        "body": { "description": "Sent as JSON." },
+        "raw_body": { "type": "string", "description": "Sent as-is (text/plain)." },
+        "delay_ms": { "type": "integer", "minimum": 0, "description": "Wait before answering." },
+        "reset": { "type": "boolean", "description": "Destroy the connection instead of answering." },
+        "stall_body_ms": { "type": "integer", "minimum": 0, "description": "Send status and headers at once, then hold the body this long." },
+        "skip_auth": { "type": "boolean", "description": "Serve this even when the request's key is not accepted (by default the fake checks the key first)." }
+      },
+      "not": { "required": ["body", "raw_body"] }
+    }
+  }
+}

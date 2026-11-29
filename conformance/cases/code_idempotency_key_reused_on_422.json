@@ -1,0 +1,64 @@
+{
+  "name": "code_idempotency_key_reused_on_422",
+  "description": "idempotency_key_reused maps by code: a ConflictError even when sent with 422.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 422,
+      "headers": {
+        "x-request-id": "req_r422"
+      },
+      "body": {
+        "error": {
+          "code": "idempotency_key_reused",
+          "message": "Example idempotency_key_reused.",
+          "request_id": "req_r422"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "messaging.whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "ConflictError",
+      "code": "idempotency_key_reused",
+      "status": 422,
+      "retryable": false,
+      "request_id": "req_r422"
+    }
+  },
+  "expect_attempts": 1
+}

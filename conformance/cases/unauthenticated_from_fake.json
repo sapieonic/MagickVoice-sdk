@@ -1,0 +1,20 @@
+{
+  "name": "unauthenticated_from_fake",
+  "description": "The fake server itself refuses a key it was not given (no scripted response).",
+  "request": {
+    "method": "me"
+  },
+  "client_options": {
+    "api_key": "mvk_live_ffffffffffffffffffffffffffffffffffffffff"
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "AuthenticationError",
+      "code": "unauthenticated",
+      "status": 401,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 1
+}

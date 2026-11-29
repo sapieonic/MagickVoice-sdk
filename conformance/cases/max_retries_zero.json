@@ -1,0 +1,68 @@
+{
+  "name": "max_retries_zero",
+  "description": "max_retries 0 is exactly one attempt, even for a retryable 503.",
+  "request": {
+    "method": "me"
+  },
+  "client_options": {
+    "max_retries": 0
+  },
+  "server": [
+    {
+      "status": 503,
+      "headers": {
+        "x-request-id": "req_z"
+      },
+      "body": {
+        "error": {
+          "code": "service_unavailable",
+          "message": "Example service_unavailable.",
+          "request_id": "req_z"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "messaging.whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "APIError",
+      "code": "service_unavailable",
+      "status": 503,
+      "retryable": true,
+      "request_id": "req_z"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

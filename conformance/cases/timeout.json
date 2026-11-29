@@ -1,0 +1,51 @@
+{
+  "name": "timeout",
+  "description": "No answer within timeout_ms is APITimeoutError (code timeout, no status, retryable).",
+  "request": {
+    "method": "me"
+  },
+  "client_options": {
+    "timeout_ms": 100,
+    "max_retries": 0
+  },
+  "server": {
+    "status": 200,
+    "body": {
+      "integration": {
+        "id": "int_01",
+        "name": "Agency link"
+      },
+      "key": {
+        "id": "key_01",
+        "prefix": "mvk_live_012345"
+      },
+      "scopes": [
+        "messaging.send",
+        "messaging.read"
+      ],
+      "account": {
+        "id": "acc_01",
+        "name": "Collections"
+      },
+      "tenant": {
+        "id": "ten_01",
+        "name": "Acme"
+      },
+      "capabilities": {
+        "integrations": true,
+        "messaging.whatsapp": true
+      }
+    },
+    "delay_ms": 1500
+  },
+  "expect": {
+    "error": {
+      "class": "APITimeoutError",
+      "code": "timeout",
+      "status": null,
+      "retryable": true,
+      "request_id": null
+    }
+  },
+  "expect_attempts": 1
+}

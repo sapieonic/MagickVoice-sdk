@@ -1,0 +1,66 @@
+{
+  "name": "code_insufficient_credits",
+  "description": "402 insufficient_credits maps to InsufficientCreditsError, not retryable: one attempt even with the default retries.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 402,
+      "headers": {
+        "x-request-id": "req_insufficient_credits"
+      },
+      "body": {
+        "error": {
+          "code": "insufficient_credits",
+          "message": "Example insufficient_credits.",
+          "request_id": "req_insufficient_credits"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "messaging.whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "InsufficientCreditsError",
+      "code": "insufficient_credits",
+      "status": 402,
+      "retryable": false,
+      "retry_after": null,
+      "request_id": "req_insufficient_credits"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

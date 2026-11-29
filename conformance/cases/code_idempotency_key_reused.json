@@ -1,0 +1,66 @@
+{
+  "name": "code_idempotency_key_reused",
+  "description": "409 idempotency_key_reused maps to ConflictError, not retryable: one attempt even with the default retries.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 409,
+      "headers": {
+        "x-request-id": "req_idempotency_key_reused"
+      },
+      "body": {
+        "error": {
+          "code": "idempotency_key_reused",
+          "message": "Example idempotency_key_reused.",
+          "request_id": "req_idempotency_key_reused"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "messaging.whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "ConflictError",
+      "code": "idempotency_key_reused",
+      "status": 409,
+      "retryable": false,
+      "retry_after": null,
+      "request_id": "req_idempotency_key_reused"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

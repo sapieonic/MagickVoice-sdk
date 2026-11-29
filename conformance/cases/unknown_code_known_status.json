@@ -1,0 +1,64 @@
+{
+  "name": "unknown_code_known_status",
+  "description": "An unknown code maps by status, even on a status the table uses (400 is not a ValidationError here).",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 400,
+      "headers": {
+        "x-request-id": "req_u400"
+      },
+      "body": {
+        "error": {
+          "code": "some_future_code",
+          "message": "Example some_future_code.",
+          "request_id": "req_u400"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "messaging.whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "APIError",
+      "code": "some_future_code",
+      "status": 400,
+      "retryable": false,
+      "request_id": "req_u400"
+    }
+  },
+  "expect_attempts": 1
+}

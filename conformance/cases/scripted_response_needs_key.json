@@ -1,0 +1,56 @@
+{
+  "name": "scripted_response_needs_key",
+  "description": "A queued response is not served to a key the fake does not accept: 401 first, the queue untouched.",
+  "request": {
+    "method": "me"
+  },
+  "client_options": {
+    "api_key": "mvk_live_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+  },
+  "server": [
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "messaging.whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "AuthenticationError",
+      "code": "unauthenticated",
+      "status": 401,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 1,
+  "expect_requests": {
+    "authorized": false
+  }
+}

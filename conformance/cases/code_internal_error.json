@@ -1,0 +1,35 @@
+{
+  "name": "code_internal_error",
+  "description": "500 internal_error maps to APIError, retryable; with max_retries 0 it is thrown after one attempt.",
+  "request": {
+    "method": "me"
+  },
+  "client_options": {
+    "max_retries": 0
+  },
+  "server": {
+    "status": 500,
+    "headers": {
+      "x-request-id": "req_internal_error"
+    },
+    "body": {
+      "error": {
+        "code": "internal_error",
+        "message": "Example internal_error.",
+        "request_id": "req_internal_error"
+      }
+    }
+  },
+  "expect": {
+    "error": {
+      "class": "APIError",
+      "code": "internal_error",
+      "status": 500,
+      "retryable": true,
+      "request_id": "req_internal_error",
+      "retry_after": null
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

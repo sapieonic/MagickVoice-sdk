@@ -1,0 +1,31 @@
+{
+  "name": "idempotency_key_invalid_from_fake",
+  "description": "The fake refuses a v1 POST whose Idempotency-Key is not 1 to 255 printable ASCII characters (here 256) with 400 invalid_request; not retried.",
+  "request": {
+    "method": "post_test_echo",
+    "body": {
+      "n": 1
+    },
+    "override_headers": {
+      "idempotency-key": "kkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkkk"
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "invalid_request",
+      "status": 400,
+      "retryable": false,
+      "request_id": "req_fake_000001"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": [],
+  "expect_requests": {
+    "match": {
+      "idempotency-key": "^k{256}$"
+    },
+    "authorized": true
+  }
+}

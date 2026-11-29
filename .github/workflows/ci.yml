@@ -1,0 +1,78 @@
+name: CI
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  node:
+    name: Node ${{ matrix.node }}
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        node: [20, 22]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: ${{ matrix.node }}
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Built package loads (ESM and CJS)
+        run: npm run check:dist
+      - name: Conformance
+        run: npm run conformance
+
+  generated:
+    name: Generated types match the spec
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install
+        run: npm ci
+      - name: Check generated types
+        run: npm run check:generated
+
+  release-config:
+    name: Release config is consistent
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Manifest versions match package.json
+        run: |
+          node -e '
+            const fs = require("fs");
+            const cfg = JSON.parse(fs.readFileSync("release-please-config.json", "utf8"));
+            const manifest = JSON.parse(fs.readFileSync(".release-please-manifest.json", "utf8"));
+            for (const path of Object.keys(cfg.packages)) {
+              const pkg = JSON.parse(fs.readFileSync(path + "/package.json", "utf8"));
+              if (manifest[path] !== pkg.version) {
+                console.error(path + ": manifest " + manifest[path] + " != package.json " + pkg.version);
+                process.exit(1);
+              }
+            }
+            console.log("release config ok");
+          '

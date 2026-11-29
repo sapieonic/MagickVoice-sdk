@@ -1,0 +1,36 @@
+{
+  "name": "code_rate_limited",
+  "description": "429 rate_limited maps to RateLimitError, retryable; with max_retries 0 it is thrown after one attempt.",
+  "request": {
+    "method": "me"
+  },
+  "client_options": {
+    "max_retries": 0
+  },
+  "server": {
+    "status": 429,
+    "headers": {
+      "x-request-id": "req_rate_limited",
+      "retry-after": "7"
+    },
+    "body": {
+      "error": {
+        "code": "rate_limited",
+        "message": "Example rate_limited.",
+        "request_id": "req_rate_limited"
+      }
+    }
+  },
+  "expect": {
+    "error": {
+      "class": "RateLimitError",
+      "code": "rate_limited",
+      "status": 429,
+      "retryable": true,
+      "request_id": "req_rate_limited",
+      "retry_after": 7
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

@@ -1,0 +1,68 @@
+{
+  "name": "conflict_then_success_same_key",
+  "description": "A POST answered 409 conflict (a request with its key still in flight) is retried after backoff with the same Idempotency-Key and body, then succeeds.",
+  "request": {
+    "method": "post_test_echo",
+    "body": {
+      "to": "+919800000000"
+    }
+  },
+  "server": [
+    {
+      "status": 409,
+      "headers": {
+        "x-request-id": "req_c1"
+      },
+      "body": {
+        "error": {
+          "code": "conflict",
+          "message": "Example conflict.",
+          "request_id": "req_c1"
+        }
+      }
+    },
+    {
+      "status": 409,
+      "headers": {
+        "x-request-id": "req_c2"
+      },
+      "body": {
+        "error": {
+          "code": "conflict",
+          "message": "Example conflict.",
+          "request_id": "req_c2"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_echo"
+      },
+      "body": {
+        "ok": true
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "ok": true
+    },
+    "request_id": "req_echo"
+  },
+  "expect_attempts": 3,
+  "expect_delays_ms": [
+    250,
+    500
+  ],
+  "expect_requests": {
+    "present": [
+      "idempotency-key"
+    ],
+    "same_across_attempts": [
+      "idempotency-key"
+    ],
+    "body_same_across_attempts": true,
+    "authorized": true
+  }
+}

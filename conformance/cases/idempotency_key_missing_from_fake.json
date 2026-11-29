@@ -1,0 +1,41 @@
+{
+  "name": "idempotency_key_missing_from_fake",
+  "description": "The fake refuses a v1 POST without an Idempotency-Key with 400 invalid_request (as the API does), before any endpoint answers: the queued success is not consumed, and the SDK does not retry.",
+  "request": {
+    "method": "post_test_echo",
+    "body": {
+      "n": 1
+    },
+    "override_headers": {
+      "idempotency-key": null
+    }
+  },
+  "server": [
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_should_not_be_used"
+      },
+      "body": {
+        "ok": true
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "invalid_request",
+      "status": 400,
+      "retryable": false,
+      "request_id": "req_fake_000001"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": [],
+  "expect_requests": {
+    "absent": [
+      "idempotency-key"
+    ],
+    "authorized": true
+  }
+}

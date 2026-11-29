@@ -1,0 +1,61 @@
+{
+  "name": "idempotency_key_generated_and_resent",
+  "description": "A POST without a key gets a generated Idempotency-Key, sent identically on every retry (5xx, reset).",
+  "request": {
+    "method": "post_test_echo",
+    "body": {
+      "to": "+919800000000"
+    }
+  },
+  "server": [
+    {
+      "status": 500,
+      "headers": {
+        "x-request-id": "req_i1"
+      },
+      "body": {
+        "error": {
+          "code": "internal_error",
+          "message": "Example internal_error.",
+          "request_id": "req_i1"
+        }
+      }
+    },
+    {
+      "reset": true
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_echo"
+      },
+      "body": {
+        "ok": true
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "ok": true
+    },
+    "request_id": "req_echo"
+  },
+  "expect_attempts": 3,
+  "expect_delays_ms": [
+    250,
+    500
+  ],
+  "expect_requests": {
+    "present": [
+      "idempotency-key"
+    ],
+    "same_across_attempts": [
+      "idempotency-key"
+    ],
+    "equal": {
+      "content-type": "application/json"
+    },
+    "body_same_across_attempts": true,
+    "authorized": true
+  }
+}

@@ -1,0 +1,47 @@
+{
+  "name": "non_envelope_5xx",
+  "description": "A 5xx whose body is not the envelope is unexpected_response and retryable: retried until retries run out.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 502,
+      "headers": {
+        "x-request-id": "req_ne5_1"
+      },
+      "raw_body": "<html>Bad Gateway</html>"
+    },
+    {
+      "status": 502,
+      "headers": {
+        "x-request-id": "req_ne5_2"
+      },
+      "raw_body": "<html>Bad Gateway</html>"
+    },
+    {
+      "status": 502,
+      "headers": {
+        "x-request-id": "req_ne5_3"
+      },
+      "raw_body": "<html>Bad Gateway</html>"
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "APIError",
+      "code": "unexpected_response",
+      "status": 502,
+      "retryable": true,
+      "request_id": "req_ne5_3"
+    }
+  },
+  "expect_attempts": 3,
+  "expect_delays_ms": [
+    250,
+    500
+  ],
+  "expect_requests": {
+    "authorized": true
+  }
+}

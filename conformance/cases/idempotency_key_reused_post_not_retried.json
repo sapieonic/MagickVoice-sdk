@@ -1,0 +1,55 @@
+{
+  "name": "idempotency_key_reused_post_not_retried",
+  "description": "A POST answered 409 idempotency_key_reused is final: one attempt with the default retries, even with a success queued behind it.",
+  "request": {
+    "method": "post_test_echo",
+    "body": {
+      "n": 2
+    },
+    "options": {
+      "idempotency_key": "order-43"
+    }
+  },
+  "server": [
+    {
+      "status": 409,
+      "headers": {
+        "x-request-id": "req_r1"
+      },
+      "body": {
+        "error": {
+          "code": "idempotency_key_reused",
+          "message": "Example idempotency_key_reused.",
+          "request_id": "req_r1"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_echo"
+      },
+      "body": {
+        "ok": true
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "ConflictError",
+      "code": "idempotency_key_reused",
+      "status": 409,
+      "retryable": false,
+      "retry_after": null,
+      "request_id": "req_r1"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": [],
+  "expect_requests": {
+    "equal": {
+      "idempotency-key": "order-43"
+    },
+    "authorized": true
+  }
+}

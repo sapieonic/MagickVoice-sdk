@@ -1,0 +1,90 @@
+{
+  "name": "retry_after_on_503",
+  "description": "Retry-After is honoured on a 503 too.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 503,
+      "headers": {
+        "x-request-id": "req_s",
+        "retry-after": "2"
+      },
+      "body": {
+        "error": {
+          "code": "service_unavailable",
+          "message": "Example service_unavailable.",
+          "request_id": "req_s"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "messaging.whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "integration": {
+        "id": "int_01",
+        "name": "Agency link"
+      },
+      "key": {
+        "id": "key_01",
+        "prefix": "mvk_live_012345"
+      },
+      "scopes": [
+        "messaging.send",
+        "messaging.read"
+      ],
+      "account": {
+        "id": "acc_01",
+        "name": "Collections"
+      },
+      "tenant": {
+        "id": "ten_01",
+        "name": "Acme"
+      },
+      "capabilities": {
+        "integrations": true,
+        "messaging.whatsapp": true
+      }
+    }
+  },
+  "expect_attempts": 2,
+  "expect_delays_ms": [
+    2000
+  ],
+  "expect_requests": {
+    "authorized": true
+  }
+}

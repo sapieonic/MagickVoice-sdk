@@ -1,0 +1,87 @@
+{
+  "name": "me_success",
+  "description": "GET /me returns the identity and the response's request id; the standard headers are sent.",
+  "request": {
+    "method": "me"
+  },
+  "server": {
+    "status": 200,
+    "headers": {
+      "x-request-id": "req_ok"
+    },
+    "body": {
+      "integration": {
+        "id": "int_01",
+        "name": "Agency link"
+      },
+      "key": {
+        "id": "key_01",
+        "prefix": "mvk_live_012345"
+      },
+      "scopes": [
+        "messaging.send",
+        "messaging.read"
+      ],
+      "account": {
+        "id": "acc_01",
+        "name": "Collections"
+      },
+      "tenant": {
+        "id": "ten_01",
+        "name": "Acme"
+      },
+      "capabilities": {
+        "integrations": true,
+        "messaging.whatsapp": true,
+        "automations": true,
+        "calls": true
+      }
+    }
+  },
+  "expect": {
+    "result": {
+      "integration": {
+        "id": "int_01",
+        "name": "Agency link"
+      },
+      "key": {
+        "id": "key_01",
+        "prefix": "mvk_live_012345"
+      },
+      "scopes": [
+        "messaging.send",
+        "messaging.read"
+      ],
+      "account": {
+        "id": "acc_01",
+        "name": "Collections"
+      },
+      "tenant": {
+        "id": "ten_01",
+        "name": "Acme"
+      },
+      "capabilities": {
+        "integrations": true,
+        "messaging.whatsapp": true,
+        "automations": true,
+        "calls": true
+      }
+    },
+    "request_id": "req_ok"
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": [],
+  "expect_requests": {
+    "authorized": true,
+    "equal": {
+      "accept": "application/json"
+    },
+    "match": {
+      "authorization": "^Bearer mvk_live_",
+      "user-agent": "^magickvoice-[a-z]+/[0-9]+\\.[0-9]+\\.[0-9]+"
+    },
+    "absent": [
+      "idempotency-key"
+    ]
+  }
+}

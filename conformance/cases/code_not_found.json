@@ -1,0 +1,66 @@
+{
+  "name": "code_not_found",
+  "description": "404 not_found maps to NotFoundError, not retryable: one attempt even with the default retries.",
+  "request": {
+    "method": "me"
+  },
+  "server": [
+    {
+      "status": 404,
+      "headers": {
+        "x-request-id": "req_not_found"
+      },
+      "body": {
+        "error": {
+          "code": "not_found",
+          "message": "Example not_found.",
+          "request_id": "req_not_found"
+        }
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_ok"
+      },
+      "body": {
+        "integration": {
+          "id": "int_01",
+          "name": "Agency link"
+        },
+        "key": {
+          "id": "key_01",
+          "prefix": "mvk_live_012345"
+        },
+        "scopes": [
+          "messaging.send",
+          "messaging.read"
+        ],
+        "account": {
+          "id": "acc_01",
+          "name": "Collections"
+        },
+        "tenant": {
+          "id": "ten_01",
+          "name": "Acme"
+        },
+        "capabilities": {
+          "integrations": true,
+          "messaging.whatsapp": true
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "NotFoundError",
+      "code": "not_found",
+      "status": 404,
+      "retryable": false,
+      "retry_after": null,
+      "request_id": "req_not_found"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

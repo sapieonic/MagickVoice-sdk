@@ -1,3 +1,4 @@
+import { isObject } from './internal.js';
 import type { ClientErrorCode, ErrorCode } from './types.js';
 
 /** A known v1 code, an SDK-side code, or a code a newer API version added. */
@@ -204,10 +205,6 @@ function parseEnvelope(body: string): ParsedEnvelope | null {
     request_id: typeof request_id === 'string' ? request_id : null,
     ...(isObject(details) ? { details } : {}),
   };
-}
-
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
 
 export interface ErrorForCodeInit {

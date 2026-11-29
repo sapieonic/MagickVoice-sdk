@@ -14,19 +14,11 @@ import {
   requestHash,
   sendKeyFor,
 } from './idempotency.js';
-import { FakeMessaging } from './messaging.js';
+import { FakeMessaging, deepFreeze } from './messaging.js';
 import type { FakeMessagingOptions, FakeOutcome } from './messaging.js';
 
 /** The key the fake accepts unless told otherwise. Not a real key. */
 export const FAKE_API_KEY = 'mvk_live_0123456789abcdef0123456789abcdef01234567';
-
-function deepFreeze<T>(value: T): T {
-  if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
-    Object.freeze(value);
-    for (const child of Object.values(value)) deepFreeze(child);
-  }
-  return value;
-}
 
 /**
  * The identity the fake answers `/me` with unless told otherwise (`key.prefix` follows the key

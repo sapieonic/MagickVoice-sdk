@@ -10,7 +10,8 @@ import type {
   Template,
 } from '@magickvoice/sdk';
 
-function deepFreeze<T>(value: T): T {
+/** Freezes `value` and everything in it (the fakes' fixtures). */
+export function deepFreeze<T>(value: T): T {
   if (typeof value === 'object' && value !== null && !Object.isFrozen(value)) {
     Object.freeze(value);
     for (const child of Object.values(value)) deepFreeze(child);
@@ -166,8 +167,8 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const E164 = /^\+[1-9]\d{6,14}$/;
 const CHANNELS = ['whatsapp', 'whatsapp_personal'];
 const TEMPLATE_STATUSES = ['approved', 'pending', 'rejected', 'disabled', 'draft'];
-const MESSAGE_STATUSES: readonly MessageStatus[] = ['queued', 'sent', 'delivered', 'read', 'failed'];
-const FAILURE_CODES: readonly MessageFailureCode[] = [
+const MESSAGE_STATUSES = ['queued', 'sent', 'delivered', 'read', 'failed'] as const satisfies readonly MessageStatus[];
+const FAILURE_CODES = [
   'outside_service_window',
   'recipient_unavailable',
   'template_invalid',
@@ -176,10 +177,15 @@ const FAILURE_CODES: readonly MessageFailureCode[] = [
   'connection_unavailable',
   'provider_error',
   'unknown',
-];
+] as const satisfies readonly MessageFailureCode[];
+type AssertNever<T extends never> = T;
+// Fail to compile when the spec adds a status or a failure code these lists lack.
+export type _EveryMessageStatusListed = AssertNever<Exclude<MessageStatus, (typeof MESSAGE_STATUSES)[number]>>;
+export type _EveryFailureCodeListed = AssertNever<Exclude<MessageFailureCode, (typeof FAILURE_CODES)[number]>>;
 const PARAMETER_TYPES = ['text', 'image', 'video', 'document', 'location', 'currency', 'date_time'];
 const RANK: Record<MessageStatus, number> = { queued: 0, sent: 1, delivered: 2, read: 3, failed: 4 };
 
+// Its own copy: the testing entry imports only the package's public entry, not `internal.ts`.
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
 }
@@ -297,6 +303,63 @@ export interface FakeSendContext {
   sendKey?: string;
 }
 
+/** The request schema's checks on a send body (see `FakeMessaging.validateSendBody`). */
+export function validateSendBody(body: unknown): FakeRefusal | null {
+  if (!isObject(body)) return invalidFields(['(body)']);
+  const fields: string[] = [];
+  if (typeof body.connection_id !== 'string' || !UUID.test(body.connection_id)) fields.push('connection_id');
+  if (typeof body.to !== 'string' || !E164.test(body.to)) fields.push('to');
+  const t = body.template;
+  if (t !== undefined) {
+    if (!isObject(t)) fields.push('template');
+    else {
+      if (!isString(t.name, 1, 255)) fields.push('template.name');
+      if (!isString(t.language, 1, 10)) fields.push('template.language');
+      if (t.variables !== undefined) {
+        if (!isObject(t.variables)) fields.push('template.variables');
+        else for (const [k, v] of Object.entries(t.variables)) if (!isString(v, 0, 1024)) fields.push(`template.variables.${k}`);
+      }
+      if (t.components !== undefined) fields.push(...componentFields(t.components));
+      if (onlyKeys(t, ['name', 'language', 'variables', 'components']) !== undefined) fields.push('template');
+    }
+  }
+  if (body.text !== undefined && !isString(body.text, 1, 4096)) fields.push('text');
+  // An unknown field does not stop the cross-field rules below; a bad field does (Zod's order).
+  const unknown = onlyKeys(body, ['connection_id', 'to', 'template', 'text']) !== undefined;
+  if (unknown) fields.push('(body)');
+  if (fields.length > 0 && !(unknown && fields.length === 1)) return invalidFields(fields);
+  if ((body.template === undefined) === (body.text === undefined)) fields.push('template');
+  if (isObject(t) && t.variables !== undefined && t.components !== undefined) fields.push('template.components');
+  return fields.length > 0 ? invalidFields(fields) : null;
+}
+
+/** What `#newMessage` needs; everything else starts empty (`queued`, no timestamps but now). */
+type NewMessageFields = Pick<Message, 'connection_id' | 'channel' | 'to' | 'type' | 'template'>;
+
+/** A body `validateSendBody` passed. */
+export interface CheckedSendBody {
+  connection_id: string;
+  to: string;
+  text?: string;
+  template?: { name: string; language: string; variables?: Record<string, string>; components?: unknown[] };
+}
+
+/**
+ * The fakes' path into `send` for a body they already checked with `validateSendBody` (the API
+ * checks the shape before the key): not part of the public API.
+ */
+export const sendChecked = Symbol('FakeMessaging.sendChecked');
+
+/** One collection: its items in the order added, and their ids (for fresh and duplicate ids). */
+interface Collection<T extends { id: string }> {
+  items: T[];
+  ids: Set<string>;
+}
+
+function collection<T extends { id: string }>(items: T[]): Collection<T> {
+  return { items, ids: new Set(items.map((i) => i.id)) };
+}
+
 /**
  * The messaging state behind both fakes (`FakeMagickVoice` and the fake server): connections,
  * templates, messages and credits, with the API's rules for listing, sending and refusing. Tests
@@ -308,11 +371,11 @@ export interface FakeSendContext {
 export class FakeMessaging {
   readonly #initial: Required<Omit<FakeMessagingOptions, 'now'>>;
   readonly #now: () => Date;
-  /** sendKey -> message id: the messaging service's own de-duplication, which never expires. */
-  readonly #bindings = new Map<string, string>();
-  #connections: Connection[] = [];
-  #templates: Template[] = [];
-  #messages: Message[] = [];
+  /** sendKey -> the message it recorded: the messaging service's own de-duplication, which never expires. */
+  readonly #bindings = new Map<string, Message>();
+  #connections: Collection<Connection> = collection([]);
+  #templates: Collection<Template> = collection([]);
+  #messages: Collection<Message> = collection([]);
   #credits: number | null = null;
   #ids = 0;
 
@@ -330,9 +393,9 @@ export class FakeMessaging {
   /** Back to the state it was built with. Ids restart, so a run after `reset()` repeats exactly. */
   reset(): this {
     const initial = structuredClone(this.#initial);
-    this.#connections = initial.connections;
-    this.#templates = initial.templates;
-    this.#messages = initial.messages;
+    this.#connections = collection(initial.connections);
+    this.#templates = collection(initial.templates);
+    this.#messages = collection(initial.messages);
     this.#credits = initial.credits;
     this.#ids = 0;
     this.#bindings.clear();
@@ -342,16 +405,16 @@ export class FakeMessaging {
   // ── Scripting ────────────────────────────────────────────────────────────
 
   get connections(): Connection[] {
-    return structuredClone(this.#connections);
+    return structuredClone(this.#connections.items);
   }
 
   get templates(): Template[] {
-    return structuredClone(this.#templates);
+    return structuredClone(this.#templates.items);
   }
 
   /** Every message, in the order they were created. */
   get messages(): Message[] {
-    return structuredClone(this.#messages);
+    return structuredClone(this.#messages.items);
   }
 
   /** Sends left before 402 `insufficient_credits`; null is unlimited. */
@@ -369,7 +432,7 @@ export class FakeMessaging {
   addConnection(init: Partial<Connection> = {}): Connection {
     const n = this.#freshNumber(this.#connections, 'c0000000', 1_000_000);
     const at = this.#iso();
-    const connection: Connection = {
+    return this.#add(this.#connections, {
       id: uuidFor('c0000000', 1_000_000 + n),
       channel: 'whatsapp',
       name: `Fake connection ${n}`,
@@ -378,29 +441,23 @@ export class FakeMessaging {
       created_at: at,
       updated_at: at,
       ...structuredClone(init),
-    };
-    this.#assertNewId(this.#connections, connection.id);
-    this.#connections.push(connection);
-    return structuredClone(connection);
+    });
   }
 
   /** Changes a connection (e.g. `{ status: 'inactive' }`). Throws for an unknown id. */
   updateConnection(id: string, patch: Partial<Omit<Connection, 'id'>>): Connection {
-    const connection = this.#find(this.#connections, id, 'connection');
-    Object.assign(connection, structuredClone(patch), { updated_at: patch.updated_at ?? this.#iso() });
-    return structuredClone(connection);
+    return this.#update(this.#connections, id, patch, 'connection');
   }
 
   removeConnection(id: string): this {
-    this.#connections.splice(this.#connections.indexOf(this.#find(this.#connections, id, 'connection')), 1);
-    return this;
+    return this.#remove(this.#connections, id, 'connection');
   }
 
   /** Adds a template (defaults: `whatsapp`, `en`, approved, no parameters). Returns a copy. */
   addTemplate(init: Partial<Template> = {}): Template {
     const n = this.#freshNumber(this.#templates, '7e000000', 1_000_000);
     const at = this.#iso();
-    const template: Template = {
+    return this.#add(this.#templates, {
       id: uuidFor('7e000000', 1_000_000 + n),
       channel: 'whatsapp',
       name: `fake_template_${n}`,
@@ -413,59 +470,40 @@ export class FakeMessaging {
       created_at: at,
       updated_at: at,
       ...structuredClone(init),
-    };
-    this.#assertNewId(this.#templates, template.id);
-    this.#templates.push(template);
-    return structuredClone(template);
+    });
   }
 
   /** Changes a template (e.g. `{ status: 'disabled' }`). Throws for an unknown id. */
   updateTemplate(id: string, patch: Partial<Omit<Template, 'id'>>): Template {
-    const template = this.#find(this.#templates, id, 'template');
-    Object.assign(template, structuredClone(patch), { updated_at: patch.updated_at ?? this.#iso() });
-    return structuredClone(template);
+    return this.#update(this.#templates, id, patch, 'template');
   }
 
   removeTemplate(id: string): this {
-    this.#templates.splice(this.#templates.indexOf(this.#find(this.#templates, id, 'template')), 1);
-    return this;
+    return this.#remove(this.#templates, id, 'template');
   }
 
   /** Adds a message as if it had been sent earlier (for list and status tests). Returns a copy. */
   addMessage(init: Partial<Message> = {}): Message {
-    const at = this.#iso();
     // The fake's own first connection (custom connections replace the defaults).
-    const connection = this.#connections[0] ?? FAKE_CONNECTIONS[0]!;
-    const message: Message = {
-      id: uuidFor('3e000000', this.#freshNumber(this.#messages, '3e000000', 0)),
+    const connection = this.#connections.items[0] ?? FAKE_CONNECTIONS[0]!;
+    const message = this.#newMessage({
       connection_id: connection.id,
       channel: connection.channel,
       to: '+919876543210',
       type: 'template',
       template: { name: 'welcome', language: 'en' },
-      status: 'queued',
-      failure: null,
-      created_at: at,
-      updated_at: at,
-      sent_at: null,
-      delivered_at: null,
-      read_at: null,
-      failed_at: null,
-      ...structuredClone(init),
-    };
-    this.#assertNewId(this.#messages, message.id);
-    this.#messages.push(message);
-    return structuredClone(message);
+    });
+    return this.#add(this.#messages, { ...message, ...structuredClone(init) });
   }
 
   getMessage(id: string): Message | undefined {
-    const message = this.#messages.find((m) => m.id === id);
+    const message = this.#messages.items.find((m) => m.id === id);
     return message === undefined ? undefined : structuredClone(message);
   }
 
   /** The newest message, or undefined. Handy right after a send. */
   lastMessage(): Message | undefined {
-    const last = this.#messages[this.#messages.length - 1];
+    const last = this.#messages.items[this.#messages.items.length - 1];
     return last === undefined ? undefined : structuredClone(last);
   }
 
@@ -504,14 +542,13 @@ export class FakeMessaging {
 
   /** `GET /connections` with the query as strings (`cursor`, `limit`, `channel`). */
   listConnections(query: Record<string, string>): FakeOutcome<ListResponse<Connection>> {
-    return this.#list(query, { channel: (v) => CHANNELS.includes(v) }, this.#connections, (c, f) =>
+    return this.#list(query, { channel: (v) => CHANNELS.includes(v) }, this.#connections.items, (c, f) =>
       f.channel === undefined || c.channel === f.channel,
     );
   }
 
   getConnection(id: string): FakeOutcome<Connection> {
-    const connection = this.#connections.find((c) => c.id === id);
-    return connection ? { ok: true, value: structuredClone(connection) } : refuse(404, 'not_found', 'No such connection.');
+    return this.#get(this.#connections, id, 'No such connection.');
   }
 
   /** `GET /templates` (`cursor`, `limit`, `language`, `status`). */
@@ -519,14 +556,13 @@ export class FakeMessaging {
     return this.#list(
       query,
       { language: (v) => isString(v, 1, 10), status: (v) => TEMPLATE_STATUSES.includes(v) },
-      this.#templates,
+      this.#templates.items,
       (t, f) => (f.language === undefined || t.language === f.language) && (f.status === undefined || t.status === f.status),
     );
   }
 
   getTemplate(id: string): FakeOutcome<Template> {
-    const template = this.#templates.find((t) => t.id === id);
-    return template ? { ok: true, value: structuredClone(template) } : refuse(404, 'not_found', 'No such template.');
+    return this.#get(this.#templates, id, 'No such template.');
   }
 
   /** `GET /messages` (`cursor`, `limit`, `connection_id`, `status`, `to`). */
@@ -540,7 +576,7 @@ export class FakeMessaging {
         status: (v) => (MESSAGE_STATUSES as readonly string[]).includes(v),
         to: (v) => E164.test(v),
       },
-      this.#messages,
+      this.#messages.items,
       (m, f) =>
         (f.connection_id === undefined || m.connection_id === f.connection_id) &&
         (f.status === undefined || m.status === f.status) &&
@@ -550,8 +586,7 @@ export class FakeMessaging {
 
   /** `GET /messages/{id}`. */
   retrieveMessage(id: string): FakeOutcome<Message> {
-    const message = this.#messages.find((m) => m.id === id);
-    return message ? { ok: true, value: structuredClone(message) } : refuse(404, 'not_found', 'No such message.');
+    return this.#get(this.#messages, id, 'No such message.');
   }
 
   /**
@@ -563,37 +598,12 @@ export class FakeMessaging {
    * values. Null when it passes.
    */
   validateSendBody(body: unknown): FakeRefusal | null {
-    if (!isObject(body)) return invalidFields(['(body)']);
-    const fields: string[] = [];
-    if (typeof body.connection_id !== 'string' || !UUID.test(body.connection_id)) fields.push('connection_id');
-    if (typeof body.to !== 'string' || !E164.test(body.to)) fields.push('to');
-    const t = body.template;
-    if (t !== undefined) {
-      if (!isObject(t)) fields.push('template');
-      else {
-        if (!isString(t.name, 1, 255)) fields.push('template.name');
-        if (!isString(t.language, 1, 10)) fields.push('template.language');
-        if (t.variables !== undefined) {
-          if (!isObject(t.variables)) fields.push('template.variables');
-          else for (const [k, v] of Object.entries(t.variables)) if (!isString(v, 0, 1024)) fields.push(`template.variables.${k}`);
-        }
-        if (t.components !== undefined) fields.push(...componentFields(t.components));
-        if (onlyKeys(t, ['name', 'language', 'variables', 'components']) !== undefined) fields.push('template');
-      }
-    }
-    if (body.text !== undefined && !isString(body.text, 1, 4096)) fields.push('text');
-    // An unknown field does not stop the cross-field rules below; a bad field does (Zod's order).
-    const unknown = onlyKeys(body, ['connection_id', 'to', 'template', 'text']) !== undefined;
-    if (unknown) fields.push('(body)');
-    if (fields.length > 0 && !(unknown && fields.length === 1)) return invalidFields(fields);
-    if ((body.template === undefined) === (body.text === undefined)) fields.push('template');
-    if (isObject(t) && t.variables !== undefined && t.components !== undefined) fields.push('template.components');
-    return fields.length > 0 ? invalidFields(fields) : null;
+    return validateSendBody(body);
   }
 
   /**
-   * `POST /messages` for a body that passed `validateSendBody`, in Master's order: the connection
-   * (404), the capabilities `messaging` and the channel's (`messaging.whatsapp`,
+   * `POST /messages`: the body checks (`validateSendBody`), then, in Master's order, the
+   * connection (404), the capabilities `messaging` and the channel's (`messaging.whatsapp`,
    * `messaging.whatsapp_personal`; 403 `capability_disabled` with `details.capability`, read
    * from `context.capabilities`), then 422: `connection_inactive`, the channel
    * (`text_not_supported` / `template_not_supported`), the template by name and language
@@ -602,15 +612,13 @@ export class FakeMessaging {
    * each with `details.field`; and only then credits (402). Accepted: a `queued` message.
    */
   send(body: unknown, context: FakeSendContext = {}): FakeOutcome<Message> {
-    const shape = this.validateSendBody(body);
-    if (shape !== null) return shape;
-    const req = body as {
-      connection_id: string;
-      to: string;
-      text?: string;
-      template?: { name: string; language: string; variables?: Record<string, string>; components?: unknown[] };
-    };
-    const connection = this.#connections.find((c) => c.id === req.connection_id);
+    const shape = validateSendBody(body);
+    return shape ?? this[sendChecked](body as CheckedSendBody, context);
+  }
+
+  /** `send` for a body the caller already checked with `validateSendBody`. */
+  [sendChecked](req: CheckedSendBody, context: FakeSendContext = {}): FakeOutcome<Message> {
+    const connection = this.#connections.items.find((c) => c.id === req.connection_id);
     if (!connection) return refuse(404, 'not_found', 'No such connection.');
     for (const capability of ['messaging', CHANNEL_CAPABILITY[connection.channel] ?? 'messaging']) {
       if (context.capabilities?.[capability] === false) {
@@ -622,7 +630,7 @@ export class FakeMessaging {
     if (req.template !== undefined && connection.channel !== 'whatsapp') return unprocessable('template_not_supported', { field: 'template' });
     if (req.template !== undefined) {
       const { name, language } = req.template;
-      const template = this.#templates.find((t) => t.name === name && t.language === language);
+      const template = this.#templates.items.find((t) => t.name === name && t.language === language);
       if (!template) return unprocessable('template_not_found', { field: 'template' });
       if (template.status !== 'approved') return unprocessable('template_not_approved', { field: 'template' });
       if (req.template.components === undefined) {
@@ -635,18 +643,32 @@ export class FakeMessaging {
     }
     // The messaging service's de-duplication: the API still reserves a credit (so the 402 above
     // applies), then releases it when the service answers with the message it already has.
-    const boundId = context.sendKey === undefined ? undefined : this.#bindings.get(context.sendKey);
-    const bound = boundId === undefined ? undefined : this.#messages.find((m) => m.id === boundId);
+    const bound = context.sendKey === undefined ? undefined : this.#bindings.get(context.sendKey);
     if (bound !== undefined) return { ok: true, value: structuredClone(bound), replayed: true };
     if (this.#credits !== null) this.#credits -= 1;
+    const message = this.#add(
+      this.#messages,
+      this.#newMessage({
+        connection_id: connection.id,
+        channel: connection.channel,
+        to: req.to,
+        type: req.template === undefined ? 'text' : 'template',
+        template: req.template === undefined ? null : { name: req.template.name, language: req.template.language },
+      }),
+      false,
+    );
+    if (context.sendKey !== undefined) this.#bindings.set(context.sendKey, message);
+    return { ok: true, value: structuredClone(message) };
+  }
+
+  // ── Internals ────────────────────────────────────────────────────────────
+
+  /** A new `queued` message with a fresh id and the clock's timestamps (not yet added). */
+  #newMessage(fields: NewMessageFields): Message {
     const at = this.#iso();
-    const message: Message = {
+    return {
       id: uuidFor('3e000000', this.#freshNumber(this.#messages, '3e000000', 0)),
-      connection_id: connection.id,
-      channel: connection.channel,
-      to: req.to,
-      type: req.template === undefined ? 'text' : 'template',
-      template: req.template === undefined ? null : { name: req.template.name, language: req.template.language },
+      ...fields,
       status: 'queued',
       failure: null,
       created_at: at,
@@ -656,12 +678,48 @@ export class FakeMessaging {
       read_at: null,
       failed_at: null,
     };
-    this.#messages.push(message);
-    if (context.sendKey !== undefined) this.#bindings.set(context.sendKey, message.id);
-    return { ok: true, value: structuredClone(message) };
   }
 
-  // ── Internals ────────────────────────────────────────────────────────────
+  /** Adds `item` (a duplicate id throws); returns a copy, or with `copy: false` the stored item. */
+  #add<T extends { id: string }>(col: Collection<T>, item: T, copy = true): T {
+    if (col.ids.has(item.id)) throw new RangeError(`The fake already has ${item.id}.`);
+    col.items.push(item);
+    col.ids.add(item.id);
+    return copy ? structuredClone(item) : item;
+  }
+
+  #update<T extends { id: string; updated_at: string }>(col: Collection<T>, id: string, patch: Partial<Omit<T, 'id'>>, what: string): T {
+    const item = this.#find(col, id, what);
+    Object.assign(item, structuredClone(patch), { updated_at: patch.updated_at ?? this.#iso() });
+    return structuredClone(item);
+  }
+
+  #remove<T extends { id: string }>(col: Collection<T>, id: string, what: string): this {
+    col.items.splice(col.items.indexOf(this.#find(col, id, what)), 1);
+    col.ids.delete(id);
+    return this;
+  }
+
+  #get<T extends { id: string }>(col: Collection<T>, id: string, notFound: string): FakeOutcome<T> {
+    const item = col.items.find((i) => i.id === id);
+    return item ? { ok: true, value: structuredClone(item) } : refuse(404, 'not_found', notFound);
+  }
+
+  #find<T extends { id: string }>(col: Collection<T>, id: string, what: string): T {
+    const item = col.items.find((i) => i.id === id);
+    if (item === undefined) throw new RangeError(`The fake has no ${what} ${id}.`);
+    return item;
+  }
+
+  /**
+   * The next id number whose UUID (`prefix`, `base + n`) the collection does not have yet: ids
+   * seeded through the options or `add*({ id })` are skipped, never reused.
+   */
+  #freshNumber(col: Collection<{ id: string }>, prefix: string, base: number): number {
+    let n = ++this.#ids;
+    while (col.ids.has(uuidFor(prefix, base + n))) n = ++this.#ids;
+    return n;
+  }
 
   /**
    * A list as Master answers it: the query checked (unknown parameters are `(body)`, as Zod's
@@ -681,7 +739,7 @@ export class FakeMessaging {
     if (limit === null) fields.push('limit');
     for (const [name, ok] of Object.entries(filters)) if (query[name] !== undefined && !ok(query[name]!)) fields.push(name);
     if (onlyKeys(query, ['cursor', 'limit', ...Object.keys(filters)]) !== undefined) fields.push('(body)');
-    if (fields.length > 0) return invalidFields(fields);
+    if (fields.length > 0 || limit === null) return invalidFields(fields);
     let after: [string, string] | null = null;
     if (query.cursor !== undefined) {
       after = decodeCursor(query.cursor);
@@ -689,41 +747,18 @@ export class FakeMessaging {
         return invalidFields(['cursor'], 'cursor is not valid; pass back a next_cursor exactly as it was returned');
       }
     }
-    const sorted = items
-      .filter((item) => keep(item, query))
-      .sort((a, b) => (a.created_at !== b.created_at ? (a.created_at < b.created_at ? 1 : -1) : a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
-    const start = after === null ? 0 : sorted.findIndex((r) => r.created_at < after[0] || (r.created_at === after[0] && r.id < after[1]));
-    const rest = start < 0 ? [] : sorted.slice(start, start + limit! + 1);
-    const served = rest.slice(0, limit!);
+    const rest = items
+      .filter(
+        (r) =>
+          keep(r, query) &&
+          (after === null || r.created_at < after[0] || (r.created_at === after[0] && r.id < after[1])),
+      )
+      .sort((a, b) => (a.created_at !== b.created_at ? (a.created_at < b.created_at ? 1 : -1) : a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+      .slice(0, limit + 1);
+    const served = rest.slice(0, limit);
     const last = served[served.length - 1];
-    const next = rest.length > limit! && last !== undefined ? encodeCursor([last.created_at, last.id]) : null;
+    const next = rest.length > limit && last !== undefined ? encodeCursor([last.created_at, last.id]) : null;
     return { ok: true, value: { data: structuredClone(served), next_cursor: next } };
-  }
-
-  #find<T extends { id: string }>(list: T[], id: string, what: string): T {
-    const item = list.find((i) => i.id === id);
-    if (item === undefined) throw new RangeError(`The fake has no ${what} ${id}.`);
-    return item;
-  }
-
-  #assertNewId(list: { id: string }[], id: string): void {
-    if (list.some((i) => i.id === id)) throw new RangeError(`The fake already has ${id}.`);
-  }
-
-  #nextId(): number {
-    this.#ids += 1;
-    return this.#ids;
-  }
-
-  /**
-   * The next id number whose UUID (`prefix`, `base + n`) no item in `list` has yet: ids seeded
-   * through the options or `add*({ id })` are skipped, never reused.
-   */
-  #freshNumber(list: { id: string }[], prefix: string, base: number): number {
-    const taken = new Set(list.map((i) => i.id));
-    let n = this.#nextId();
-    while (taken.has(uuidFor(prefix, base + n))) n = this.#nextId();
-    return n;
   }
 
   #iso(): string {

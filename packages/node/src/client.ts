@@ -56,6 +56,10 @@ export interface RawResponse<T> {
   status: number;
   headers: Headers;
   requestId: string | null;
+  /** The `Idempotency-Key` the call sent (the caller's, or one generated for a POST), else null. */
+  idempotencyKey: string | null;
+  /** Whether the response was a stored replay (`Idempotent-Replayed: true`). */
+  idempotentReplayed: boolean;
 }
 
 /**
@@ -146,7 +150,12 @@ export class MagickVoice implements MagickVoiceClient {
     for (let retryIndex = 0; ; retryIndex++) {
       if (options.signal?.aborted) throw options.signal.reason;
       try {
-        return await this.#attempt<T>(req.method, url, headers, body, timeoutMs, options.signal);
+        const res = await this.#attempt<T>(req.method, url, headers, body, timeoutMs, options.signal);
+        return {
+          ...res,
+          idempotencyKey: idempotencyKey ?? null,
+          idempotentReplayed: res.headers.get('idempotent-replayed') === 'true',
+        };
       } catch (err) {
         if (!(err instanceof MagickVoiceError) || !err.retryable || retryIndex >= maxRetries) throw err;
         const delay = retryDelayMs(retryIndex, err.retryAfter, this.#random);
@@ -177,7 +186,7 @@ export class MagickVoice implements MagickVoiceClient {
     body: string | undefined,
     timeoutMs: number,
     signal: AbortSignal | undefined,
-  ): Promise<RawResponse<T>> {
+  ): Promise<Omit<RawResponse<T>, 'idempotencyKey' | 'idempotentReplayed'>> {
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {

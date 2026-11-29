@@ -1,4 +1,3 @@
-import { randomUUID } from 'node:crypto';
 import { MagickVoiceConfigError } from './errors.js';
 import { hasStringId, isObject, unexpectedBody, withMeta, withRequestId } from './internal.js';
 import type { PagePromise } from './pagination.js';
@@ -22,7 +21,14 @@ export interface Requester {
   _request<T>(
     req: { method: 'GET' | 'POST'; path: string; body?: unknown },
     options?: RequestOptions,
-  ): Promise<{ data: T; status: number; headers: Headers; requestId: string | null }>;
+  ): Promise<{
+    data: T;
+    status: number;
+    headers: Headers;
+    requestId: string | null;
+    idempotencyKey: string | null;
+    idempotentReplayed: boolean;
+  }>;
   _list<T>(path: string, query?: Record<string, string | number | boolean | null | undefined>, options?: RequestOptions): PagePromise<T>;
 }
 
@@ -130,17 +136,13 @@ export class Messages implements MessagesResource {
 
   async send(body: SendMessageParams, options: RequestOptions = {}): Promise<SentMessage> {
     if (!isObject(body)) throw new MagickVoiceConfigError('messages.send(body): body must be an object.');
-    // The client would generate one too; doing it here lets the result say which key was sent.
-    const idempotencyKey = options.idempotencyKey ?? randomUUID();
-    const res = await this.#client._request<unknown>(
-      { method: 'POST', path: `${V1}/messages`, body },
-      { ...options, idempotencyKey },
-    );
+    // The request sends the caller's key, or generates one for the POST, the same on every retry.
+    const res = await this.#client._request<unknown>({ method: 'POST', path: `${V1}/messages`, body }, options);
     if (!hasStringId(res.data)) throw unexpectedBody(res, 'a Message');
     return withMeta(res.data as Message, {
       requestId: res.requestId,
-      idempotentReplayed: res.headers.get('idempotent-replayed') === 'true',
-      idempotencyKey,
+      idempotentReplayed: res.idempotentReplayed,
+      idempotencyKey: res.idempotencyKey!,
     });
   }
 

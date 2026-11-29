@@ -1,0 +1,124 @@
+{
+  "name": "messages_list_paging",
+  "description": "messages.list walks every page of what was sent, newest first.",
+  "request": {
+    "method": "list_messages",
+    "params": {
+      "limit": 2
+    }
+  },
+  "setup": [
+    {
+      "method": "send_message",
+      "body": {
+        "connection_id": "c0000000-0000-4000-8000-000000000001",
+        "to": "+919876543210",
+        "template": {
+          "name": "payment_reminder",
+          "language": "en",
+          "variables": {
+            "customer_name": "Asha",
+            "amount": "1,250",
+            "button.0.1": "inv-9"
+          }
+        }
+      }
+    },
+    {
+      "method": "send_message",
+      "body": {
+        "connection_id": "c0000000-0000-4000-8000-000000000001",
+        "to": "+919876543211",
+        "template": {
+          "name": "welcome",
+          "language": "en"
+        }
+      }
+    },
+    {
+      "method": "send_message",
+      "body": {
+        "connection_id": "c0000000-0000-4000-8000-000000000002",
+        "to": "+14155550100",
+        "text": "Your callback is booked for 3:00 PM."
+      }
+    }
+  ],
+  "server": [],
+  "expect": {
+    "result": [
+      {
+        "id": "3e000000-0000-4000-8000-000000000003",
+        "connection_id": "c0000000-0000-4000-8000-000000000002",
+        "channel": "whatsapp_personal",
+        "to": "+14155550100",
+        "type": "text",
+        "template": null,
+        "status": "queued",
+        "failure": null,
+        "created_at": "2026-01-02T00:00:00.000Z",
+        "updated_at": "2026-01-02T00:00:00.000Z",
+        "sent_at": null,
+        "delivered_at": null,
+        "read_at": null,
+        "failed_at": null
+      },
+      {
+        "id": "3e000000-0000-4000-8000-000000000002",
+        "connection_id": "c0000000-0000-4000-8000-000000000001",
+        "channel": "whatsapp",
+        "to": "+919876543211",
+        "type": "template",
+        "template": {
+          "name": "welcome",
+          "language": "en"
+        },
+        "status": "queued",
+        "failure": null,
+        "created_at": "2026-01-02T00:00:00.000Z",
+        "updated_at": "2026-01-02T00:00:00.000Z",
+        "sent_at": null,
+        "delivered_at": null,
+        "read_at": null,
+        "failed_at": null
+      },
+      {
+        "id": "3e000000-0000-4000-8000-000000000001",
+        "connection_id": "c0000000-0000-4000-8000-000000000001",
+        "channel": "whatsapp",
+        "to": "+919876543210",
+        "type": "template",
+        "template": {
+          "name": "payment_reminder",
+          "language": "en"
+        },
+        "status": "queued",
+        "failure": null,
+        "created_at": "2026-01-02T00:00:00.000Z",
+        "updated_at": "2026-01-02T00:00:00.000Z",
+        "sent_at": null,
+        "delivered_at": null,
+        "read_at": null,
+        "failed_at": null
+      }
+    ]
+  },
+  "expect_attempts": 2,
+  "expect_request_lines": [
+    {
+      "method": "GET",
+      "path": "/integrations/v1/messages",
+      "query": {
+        "limit": "2"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/integrations/v1/messages",
+      "query": {
+        "limit": "2",
+        "cursor": "cur_2"
+      }
+    }
+  ]
+}

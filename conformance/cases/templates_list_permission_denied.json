@@ -1,0 +1,33 @@
+{
+  "name": "templates_list_permission_denied",
+  "description": "A 403 permission_denied (a key without messaging.read) is PermissionDeniedError, not retried.",
+  "request": {
+    "method": "list_templates"
+  },
+  "server": [
+    {
+      "status": 403,
+      "headers": {
+        "x-request-id": "req_pd"
+      },
+      "body": {
+        "error": {
+          "code": "permission_denied",
+          "message": "Example permission_denied.",
+          "request_id": "req_pd"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "PermissionDeniedError",
+      "code": "permission_denied",
+      "status": 403,
+      "retryable": false,
+      "request_id": "req_pd"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

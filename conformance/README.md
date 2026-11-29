@@ -28,14 +28,18 @@ behaviour change in one SDK lands with a case here, and every SDK passes it befo
 
 | Field | Meaning |
 |---|---|
-| `request.method` | `me`: the public `me()` method (GET `/integrations/v1/me`). `post_test_echo`: a POST to the fake's test-only route `/integrations/v1/_test/echo` through the SDK's low-level request call, with `request.body` (default `{}`). |
+| `request.method` | `me`: the public `me()` method (GET `/integrations/v1/me`). `post_test_echo`: a POST to the fake's test-only route `/integrations/v1/_test/echo` through the SDK's low-level request call, with `request.body` (default `{}`). `list_connections`, `list_templates`, `list_messages`: the public list method with `request.params`, walked to the last page with the SDK's auto-pager. `get_connection`, `get_template`, `retrieve_message`: the public method with `request.id`. `send_message`: the public send with `request.body`. |
+| `request.params`, `request.id` | A list's filters and `limit` (the pager adds `cursor`), as given; the id of a get. |
+| `setup` | Calls made first, in order, with the same client and the same fields as `request`; their outcomes are not checked (a setup send may be refused on purpose). Every `expect_*` sees only the main request's requests and waits. |
+| `fake_state` | Set on the fake after the reset, before `setup`: `credits` (sends left before 402 `insufficient_credits`; null, the default, is unlimited). |
 | `request.options` | Per-call options: `idempotency_key`, `timeout_ms`, `max_retries`. |
 | `request.override_headers` | Runner hook for cases about the fake's own refusals: on every attempt the runner's transport replaces these headers after the SDK built the request (a string sets it, `null` removes it). Stands in for a client that breaks the rules (no `Idempotency-Key`, an invalid one). |
 | `client_options` | Client construction: `api_key`, `timeout_ms`, `max_retries`. Unset means the SDK default. |
 | `server` | One response or a list. Each is `{ status (default 200), headers, body (JSON) or raw_body (text), delay_ms, stall_body_ms, reset, skip_auth }`. `reset: true` destroys the connection without answering; `stall_body_ms` sends status and headers at once and holds the body; `skip_auth: true` serves the response even to a key the fake does not accept. |
-| `expect.result` | The call succeeds; the returned body deep-equals this. `request_id`, when present, is the request id the SDK exposes with the result. |
+| `expect.result` | The call succeeds; the returned body deep-equals this (a list: every item of every page, in order). `request_id`, when present, is the request id the SDK exposes with the result (a list: the first page's). `idempotent_replayed`, when present (a send), is whether the SDK reports the answer as a stored replay (`Idempotent-Replayed: true`). |
 | `expect.error` | The call fails with exactly this: `class` (the most specific class name), `code`, `status` (null when no response arrived), `retryable`. `retry_after`, `request_id`, `details` are checked only when present. |
 | `expect_attempts` | Exactly this many HTTP requests reached the server. |
+| `expect_request_lines` | Exactly these requests reached the server, in order: `method`, `path` (below the base URL, as sent: percent-encoding kept) and `query` (name to value). |
 | `expect_delays_ms` | Exactly these waits between attempts, in order. |
 | `expect_requests` | Checks on every request received: `authorized` (the request carried a key the fake accepts), `present`, `absent` (header names), `equal` (name to value), `match` (name to regex), `same_across_attempts` (header identical on every attempt), `body_same_across_attempts`. Header names are lower-case; the fake records `authorization` redacted (`Bearer ` + the key's first 15 and last 4 characters, joined by `...`). |
 
@@ -44,11 +48,21 @@ behaviour change in one SDK lands with a case here, and every SDK passes it befo
 A runner in any language:
 
 1. Starts the fake server once (`startFakeServer()` from `@magickvoice/sdk/testing`, or a port
-   of it) accepting the key `mvk_live_0123456789abcdef0123456789abcdef01234567`.
-2. Per case: resets the fake (queue, recorded requests, idempotency store, claims in flight),
-   queues the `server` responses in order. Each request takes the next queued response; when the
-   queue is empty the fake answers with its normal routes (`/me`, `_test/echo` echoing its body
-   and key, 404 `not_found` for anything else). The fake applies the API's checks in the API's
+   of it) accepting the key `mvk_live_0123456789abcdef0123456789abcdef01234567`, with its clock
+   fixed at `2026-01-02T00:00:00.000Z` (`now`), so the timestamps it writes are exact.
+2. Per case: resets the fake (queue, recorded requests, idempotency store, claims in flight, the
+   messaging state back to its fixtures with ids restarting), applies `fake_state`, queues the
+   `server` responses in order. Each request takes the next queued response; when the queue is
+   empty the fake answers with its normal routes (`/me`, `_test/echo` echoing its body and key,
+   the messaging routes, 404 `not_found` for anything else).
+
+   The messaging routes answer from the fake's default fixtures (`FAKE_CONNECTIONS`,
+   `FAKE_TEMPLATES`; `docs/testing.md` lists them with their ids), newest first, with cursors
+   `cur_<offset>`; new message ids are `3e000000-0000-4000-8000-` and a 12-digit count from 1
+   after the reset (shared with other ids the fake makes). A send is checked in the API's order
+   (`docs/testing.md`, "Messaging state"): scope, then the request schema (400, before the
+   `Idempotency-Key`: a 400 is never claimed and a queued response is not taken), then the key's
+   rules below, then credits, connection, channel, template and variables. The fake applies the API's checks in the API's
    order, before a queued response is taken:
    1. **The key, on every path.** A request with a key the fake does not accept gets 401
       `unauthenticated` (a 404 or 413 goes only to a valid key) and does not consume a queued
@@ -90,6 +104,15 @@ HTTP attempt and during the wait between retries stops the call with no further 
 `packages/node/test/client.test.ts` and `retry.test.ts`).
 
 ## What is covered
+
+Messaging (`connections_*`, `templates_*`, `messages_*`): list paging with the cursor and
+filters sent, gets, 404 on each get and on a send's connection, 401 and 403 on a list, 429 with
+`Retry-After` on a list and on a send (retried, and exhausted), `max_retries: 0` on a list call,
+on a send (client and per call); sends of a template, free text and components; the replay
+(`idempotent_replayed`) and `idempotency_key_reused`; 409 `conflict`, 5xx and a reset retried
+with the same key and body; 402 from the fake's credits; 403 `capability_disabled`; the four
+request-schema 400s; each 422 `details.reason` (eight from the fake's own rules,
+`rejected_by_provider` scripted) and a stored 422 replayed.
 
 `me` success and the headers sent; every v1 code in the contract table (class, status,
 retryable); `idempotency_key_reused` on 422; `details` and the envelope's `request_id` fallback;

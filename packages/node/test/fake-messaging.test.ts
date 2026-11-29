@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest';
+import { ConflictError, Page, PagePromise, ValidationError } from '../src/index.js';
+import type { MagickVoiceClient, SendMessageParams } from '../src/index.js';
+import { FAKE_CONNECTIONS, FAKE_IDENTITY, FAKE_TEMPLATES, FakeMagickVoice, FakeMessaging } from '../src/testing/index.js';
+import { caught } from './helpers/fetch.js';
+
+const NOW = new Date('2026-03-01T09:30:00.000Z');
+const BUSINESS = FAKE_CONNECTIONS[0]!.id;
+const welcome: SendMessageParams = {
+  connection_id: BUSINESS,
+  to: '+919876543210',
+  template: { name: 'welcome', language: 'en' },
+};
+
+/** Code written against the interface, as an app would. */
+async function remind(client: MagickVoiceClient, key: string) {
+  const page = await client.connections.list({ channel: 'whatsapp' });
+  const connection = page.data.find((c) => c.status === 'active');
+  return client.messages.send({ ...welcome, connection_id: connection!.id }, { idempotencyKey: key });
+}
+
+describe('FakeMagickVoice messaging', () => {
+  it('serves the same resources as the client, and records each call', async () => {
+    const fake = new FakeMagickVoice({ now: () => NOW });
+    const msg = await remind(fake, 'k1');
+    expect(msg).toMatchObject({ status: 'queued', connection_id: BUSINESS, created_at: NOW.toISOString() });
+    expect(fake.calls.map((c) => c.method)).toEqual(['connections.list', 'messages.send']);
+    expect(fake.calls[0]).toMatchObject({ params: { channel: 'whatsapp' } });
+    expect(fake.calls[1]).toMatchObject({ idempotencyKey: 'k1', body: { to: '+919876543210' } });
+    expect(await fake.templates.get(FAKE_TEMPLATES[1]!.id)).toEqual(FAKE_TEMPLATES[1]);
+    expect((await fake.connections.get(BUSINESS)).requestId).toMatch(/^req_fake_/);
+  });
+
+  it('pages lazily, one recorded call per page', async () => {
+    const fake = new FakeMagickVoice();
+    const pager = fake.connections.list({ limit: 1 });
+    expect(pager).toBeInstanceOf(PagePromise);
+    expect(fake.calls).toHaveLength(0);
+    const ids = [];
+    for await (const c of pager) ids.push(c.id);
+    expect(ids).toHaveLength(3);
+    expect(fake.calls.map((c) => c.params)).toEqual([{ limit: 1 }, { limit: 1, cursor: 'cur_1' }, { limit: 1, cursor: 'cur_2' }]);
+    expect(await fake.templates.list()).toBeInstanceOf(Page);
+  });
+
+  it('honours idempotency: a replay, and idempotency_key_reused for another body', async () => {
+    const fake = new FakeMagickVoice();
+    const first = await fake.messages.send(welcome, { idempotencyKey: 'same' });
+    const again = await fake.messages.send(structuredClone(welcome), { idempotencyKey: 'same' });
+    expect(again).toEqual(first);
+    expect([first.idempotentReplayed, again.idempotentReplayed]).toEqual([false, true]);
+    const err = await caught<ConflictError>(fake.messages.send({ ...welcome, to: '+919876543299' }, { idempotencyKey: 'same' }));
+    expect(err).toBeInstanceOf(ConflictError);
+    expect(err).toMatchObject({ code: 'idempotency_key_reused', status: 409, retryable: false });
+    expect(fake.messaging.messages).toHaveLength(1);
+    // Without a key, each call gets its own.
+    const a = await fake.messages.send(welcome);
+    const b = await fake.messages.send(welcome);
+    expect(a.idempotencyKey).not.toBe(b.idempotencyKey);
+    expect(fake.messaging.messages).toHaveLength(3);
+  });
+
+  it('refuses as the API does: 400 shape (not stored), 422 with details (stored), 402 (released)', async () => {
+    const fake = new FakeMagickVoice();
+    await expect(fake.messages.send({ ...welcome, text: 'x' } as never, { idempotencyKey: 'a' })).rejects.toMatchObject({
+      code: 'invalid_request',
+      status: 400,
+    });
+    await expect(fake.messages.send(welcome, { idempotencyKey: 'a' })).resolves.toMatchObject({ status: 'queued' });
+
+    const bad = { ...welcome, template: { name: 'payment_reminder', language: 'en', variables: { amount: '1' } } };
+    const err = await caught<ValidationError>(fake.messages.send(bad, { idempotencyKey: 'b' }));
+    expect(err).toBeInstanceOf(ValidationError);
+    expect(err.details).toEqual({ reason: 'missing_variables', variables: ['customer_name', 'button.0.1'] });
+    fake.messaging.updateTemplate(FAKE_TEMPLATES[0]!.id, { parameters: [] });
+    await expect(fake.messages.send(bad, { idempotencyKey: 'b' })).rejects.toMatchObject({ details: { reason: 'missing_variables' } });
+
+    fake.messaging.setCredits(0);
+    await expect(fake.messages.send(welcome, { idempotencyKey: 'c' })).rejects.toMatchObject({ code: 'insufficient_credits', status: 402 });
+    fake.messaging.setCredits(null);
+    await expect(fake.messages.send(welcome, { idempotencyKey: 'c' })).resolves.toMatchObject({ status: 'queued' });
+  });
+
+  it('failNext can target one method; the scopes come from the identity', async () => {
+    const fake = new FakeMagickVoice().failNext('validation_failed', {
+      method: 'messages.send',
+      details: { reason: 'rejected_by_provider' },
+    });
+    await expect(fake.me()).resolves.toBeTruthy();
+    await expect(fake.connections.list()).resolves.toBeInstanceOf(Page);
+    await expect(fake.messages.send(welcome)).rejects.toMatchObject({ details: { reason: 'rejected_by_provider' } });
+    await expect(fake.messages.send(welcome)).resolves.toBeTruthy();
+
+    fake.setIdentity({ ...structuredClone(FAKE_IDENTITY), scopes: ['messaging.read'] });
+    await expect(fake.messages.send(welcome)).rejects.toMatchObject({ code: 'permission_denied', status: 403 });
+    await expect(fake.messages.list()).resolves.toBeInstanceOf(Page);
+  });
+
+  it('a test moves the status; retrieve and list see it', async () => {
+    const fake = new FakeMagickVoice({ now: () => NOW });
+    const { id } = await fake.messages.send(welcome);
+    fake.messaging.setMessageStatus(id, 'delivered', { at: '2026-03-01T09:31:00Z' });
+    expect(await fake.messages.retrieve(id)).toMatchObject({
+      status: 'delivered',
+      sent_at: '2026-03-01T09:31:00.000Z',
+      delivered_at: '2026-03-01T09:31:00.000Z',
+      updated_at: '2026-03-01T09:31:00.000Z',
+    });
+    expect((await fake.messages.list({ status: 'delivered' })).data.map((m) => m.id)).toEqual([id]);
+    await expect(fake.messages.retrieve('nope')).rejects.toMatchObject({ code: 'not_found' });
+  });
+
+  it('reset forgets calls, keys and messages', async () => {
+    const fake = new FakeMagickVoice();
+    await fake.messages.send(welcome, { idempotencyKey: 'r' });
+    fake.reset();
+    expect(fake.calls).toEqual([]);
+    expect(fake.messaging.messages).toEqual([]);
+    const again = await fake.messages.send({ ...welcome, to: '+919876543299' }, { idempotencyKey: 'r' });
+    expect(again.idempotentReplayed).toBe(false);
+  });
+});
+
+describe('FakeMessaging', () => {
+  it('starts from the documented fixtures and returns copies', () => {
+    const m = new FakeMessaging();
+    expect(m.connections).toEqual(FAKE_CONNECTIONS);
+    expect(m.templates).toEqual(FAKE_TEMPLATES);
+    m.connections[0]!.status = 'inactive';
+    expect(m.connections[0]!.status).toBe('active');
+    expect(Object.isFrozen(FAKE_TEMPLATES[0]!.parameters[0])).toBe(true);
+  });
+
+  it('add, update and remove; reset restores the start and restarts ids', () => {
+    const m = new FakeMessaging({ now: () => NOW, credits: 2 });
+    const c = m.addConnection({ channel: 'whatsapp_personal' });
+    expect(c).toMatchObject({ channel: 'whatsapp_personal', status: 'active', created_at: NOW.toISOString() });
+    expect(c.id).toMatch(/^c0000000-0000-4000-8000-\d{12}$/);
+    expect(() => m.addConnection({ id: c.id })).toThrow(RangeError);
+    m.updateConnection(c.id, { name: 'Renamed' });
+    expect(m.connections.find((x) => x.id === c.id)!.name).toBe('Renamed');
+    m.removeConnection(c.id);
+    expect(() => m.updateConnection(c.id, {})).toThrow(RangeError);
+    const t = m.addTemplate({ name: 'x' });
+    m.removeTemplate(t.id);
+    expect(m.addMessage({ status: 'sent' }).id).toBe('3e000000-0000-4000-8000-000000000004');
+    m.setCredits(0);
+    m.reset();
+    expect(m.connections).toEqual(FAKE_CONNECTIONS);
+    expect(m.messages).toEqual([]);
+    expect(m.credits).toBe(2);
+    expect(m.addMessage().id).toBe('3e000000-0000-4000-8000-000000000001');
+  });
+
+  it('status only moves forward', () => {
+    const m = new FakeMessaging();
+    const { id } = m.addMessage();
+    expect(m.setMessageStatus(id, 'sent').status).toBe('sent');
+    expect(() => m.setMessageStatus(id, 'queued')).toThrow(RangeError);
+    expect(() => m.setMessageStatus(id, 'sent')).toThrow(RangeError);
+    expect(() => m.setMessageStatus(id, 'read', { failure: 'unknown' })).toThrow(RangeError);
+    expect(() => m.setMessageStatus(id, 'failed', { failure: 'nope' as never })).toThrow(RangeError);
+    const failed = m.setMessageStatus(id, 'failed', { failure: { code: 'template_paused', message: 'Paused.' } });
+    expect(failed.failure).toEqual({ code: 'template_paused', message: 'Paused.' });
+    expect(() => m.setMessageStatus(id, 'read')).toThrow(RangeError);
+    expect(() => m.setMessageStatus('missing', 'sent')).toThrow(RangeError);
+  });
+
+  it('lists refuse unknown parameters, bad limits and cursors', () => {
+    const m = new FakeMessaging();
+    expect(m.listConnections({ foo: '1' })).toMatchObject({ ok: false, status: 400, code: 'invalid_request' });
+    expect(m.listConnections({ limit: '101' })).toMatchObject({ ok: false, status: 400 });
+    expect(m.listConnections({ limit: '1.5' })).toMatchObject({ ok: false, status: 400 });
+    expect(m.listTemplates({ cursor: 'garbage' })).toMatchObject({ ok: false, status: 400 });
+    expect(m.listMessages({ connection_id: 'x' })).toMatchObject({ ok: false, status: 400 });
+    expect(m.listConnections({ channel: 'sms' })).toMatchObject({ ok: false, status: 400 });
+    expect(m.listConnections({ limit: '100' })).toMatchObject({ ok: true, value: { next_cursor: null } });
+  });
+});

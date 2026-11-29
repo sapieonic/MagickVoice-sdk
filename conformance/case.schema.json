@@ -19,10 +19,22 @@
       "required": ["method"],
       "properties": {
         "method": {
-          "description": "me: GET /integrations/v1/me through the public method. post_test_echo: POST /integrations/v1/_test/echo through the SDK's low-level request (test-only route on the fake).",
-          "enum": ["me", "post_test_echo"]
+          "description": "me: GET /integrations/v1/me through the public method. post_test_echo: POST /integrations/v1/_test/echo through the SDK's low-level request (test-only route on the fake). list_connections, list_templates, list_messages: the public list method with params, walked to the end with the SDK's auto-pager. get_connection, get_template, retrieve_message: the public method with id. send_message: the public send with body.",
+          "enum": [
+            "me",
+            "post_test_echo",
+            "list_connections",
+            "get_connection",
+            "list_templates",
+            "get_template",
+            "send_message",
+            "retrieve_message",
+            "list_messages"
+          ]
         },
-        "body": { "description": "JSON body for post_test_echo (default {})." },
+        "body": { "description": "JSON body for post_test_echo (default {}) and send_message." },
+        "params": { "$ref": "#/$defs/listParams" },
+        "id": { "type": "string", "description": "The id for get_connection, get_template and retrieve_message." },
         "options": { "$ref": "#/$defs/requestOptions" },
         "override_headers": {
           "description": "Runner hook, for cases about the fake's own refusals: on every attempt the runner's transport replaces these request headers after the SDK built the request (lower-case names; a string sets the header, null removes it). Stands in for a client that does not follow the rules.",
@@ -30,6 +42,30 @@
           "propertyNames": { "pattern": "^[a-z0-9-]+$" },
           "additionalProperties": { "type": ["string", "null"] }
         }
+      }
+    },
+    "setup": {
+      "description": "Calls the runner makes first, in order, with the same client; their outcomes are not checked. expect_attempts, expect_delays_ms, expect_requests and expect_request_lines see only the main request's requests.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["method"],
+        "properties": {
+          "method": { "$ref": "#/properties/request/properties/method" },
+          "body": {},
+          "params": { "$ref": "#/$defs/listParams" },
+          "id": { "type": "string" },
+          "options": { "$ref": "#/$defs/requestOptions" }
+        }
+      }
+    },
+    "fake_state": {
+      "description": "Fake state the runner sets after the reset, before setup.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "credits": { "type": ["integer", "null"], "minimum": 0, "description": "Sends left before 402 insufficient_credits; null (the default) is unlimited." }
       }
     },
     "client_options": {
@@ -55,8 +91,9 @@
           "additionalProperties": false,
           "required": ["result"],
           "properties": {
-            "result": { "description": "Deep-equal to the parsed response body the SDK returns." },
-            "request_id": { "type": ["string", "null"], "description": "The request id the SDK exposes with the result." }
+            "result": { "description": "Deep-equal to the parsed response body the SDK returns (for a list: every item, in order)." },
+            "request_id": { "type": ["string", "null"], "description": "The request id the SDK exposes with the result (for a list: the first page's)." },
+            "idempotent_replayed": { "type": "boolean", "description": "send_message: whether the SDK reports the answer as a stored replay (Idempotent-Replayed: true)." }
           }
         },
         {
@@ -96,6 +133,20 @@
         }
       ]
     },
+    "expect_request_lines": {
+      "description": "Exactly these requests reached the fake, in order: method, path below the base URL, and the query parameters.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["method", "path", "query"],
+        "properties": {
+          "method": { "type": "string" },
+          "path": { "type": "string" },
+          "query": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      }
+    },
     "expect_attempts": {
       "type": "integer",
       "minimum": 0,
@@ -122,6 +173,11 @@
     }
   },
   "$defs": {
+    "listParams": {
+      "description": "List filters and limit, passed to the list method as given (the pager adds cursor itself).",
+      "type": "object",
+      "additionalProperties": { "oneOf": [{ "type": "string" }, { "type": "integer" }, { "type": "boolean" }] }
+    },
     "requestOptions": {
       "type": "object",
       "additionalProperties": false,

@@ -1,0 +1,36 @@
+{
+  "name": "messages_list_max_retries_zero_per_call",
+  "description": "max_retries 0 on one list call: one attempt for a 500, which stays retryable.",
+  "request": {
+    "method": "list_messages",
+    "options": {
+      "max_retries": 0
+    }
+  },
+  "server": [
+    {
+      "status": 500,
+      "headers": {
+        "x-request-id": "req_500"
+      },
+      "body": {
+        "error": {
+          "code": "internal_error",
+          "message": "Example internal_error.",
+          "request_id": "req_500"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "APIError",
+      "code": "internal_error",
+      "status": 500,
+      "retryable": true,
+      "request_id": "req_500"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

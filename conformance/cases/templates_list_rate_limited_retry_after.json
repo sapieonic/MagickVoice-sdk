@@ -1,0 +1,59 @@
+{
+  "name": "templates_list_rate_limited_retry_after",
+  "description": "A list page answered 429 with Retry-After: 1 is retried after exactly 1000 ms.",
+  "request": {
+    "method": "list_templates",
+    "params": {
+      "language": "en",
+      "status": "pending"
+    }
+  },
+  "server": [
+    {
+      "status": 429,
+      "headers": {
+        "x-request-id": "req_rl",
+        "retry-after": "1"
+      },
+      "body": {
+        "error": {
+          "code": "rate_limited",
+          "message": "Example rate_limited.",
+          "request_id": "req_rl"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "result": [
+      {
+        "id": "7e000000-0000-4000-8000-000000000004",
+        "channel": "whatsapp",
+        "name": "festive_offer",
+        "language": "en",
+        "category": "marketing",
+        "status": "pending",
+        "header_format": null,
+        "requires_media_header": false,
+        "parameters": [
+          {
+            "component": "body",
+            "type": "text",
+            "position": 1,
+            "name": null,
+            "example": "20%",
+            "variable": "1",
+            "button_index": null,
+            "button_sub_type": null
+          }
+        ],
+        "created_at": "2026-01-01T00:00:04.000Z",
+        "updated_at": "2026-01-01T00:00:04.000Z"
+      }
+    ]
+  },
+  "expect_attempts": 2,
+  "expect_delays_ms": [
+    1000
+  ]
+}

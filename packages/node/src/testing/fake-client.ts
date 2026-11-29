@@ -1,40 +1,124 @@
-import { MagickVoice, MagickVoiceError, errorForCode } from '@magickvoice/sdk';
-import type { AnyErrorCode, ErrorForCodeInit, MagickVoiceClient, Me, RequestOptions, WithRequestId } from '@magickvoice/sdk';
-import { FAKE_IDENTITY } from './server.js';
+import { randomUUID } from 'node:crypto';
+import { MagickVoice, MagickVoiceConfigError, MagickVoiceError, Page, PagePromise, errorForCode } from '@magickvoice/sdk';
+import type {
+  AnyErrorCode,
+  Connection,
+  ConnectionsResource,
+  ErrorForCodeInit,
+  ListConnectionsParams,
+  ListMessagesParams,
+  ListResponse,
+  ListTemplatesParams,
+  MagickVoiceClient,
+  Me,
+  Message,
+  MessagesResource,
+  RequestOptions,
+  Scope,
+  SendMessageParams,
+  SentMessage,
+  Template,
+  TemplatesResource,
+  WithRequestId,
+} from '@magickvoice/sdk';
+import { FakeMessaging } from './messaging.js';
+import type { FakeMessagingOptions, FakeOutcome, FakeRefusal } from './messaging.js';
+import { FAKE_IDENTITY, canonicalJson } from './server.js';
 
+/** The public methods of the client, by name. */
+export type FakeMethod =
+  | 'me'
+  | 'connections.list'
+  | 'connections.get'
+  | 'templates.list'
+  | 'templates.get'
+  | 'messages.send'
+  | 'messages.retrieve'
+  | 'messages.list';
+
+/** One call, as `FakeMagickVoice.calls` records it. A list records one call per page fetched. */
 export interface FakeCall {
-  method: 'me';
+  method: FakeMethod;
   options: RequestOptions | undefined;
+  /** `get` / `retrieve`: the id asked for. */
+  id?: string;
+  /** A list: the filters, plus `cursor` for a page after the first. */
+  params?: Record<string, unknown>;
+  /** `messages.send`: the body (a copy). */
+  body?: unknown;
+  /** `messages.send`: the `Idempotency-Key` used (yours, or the generated one). */
+  idempotencyKey?: string;
 }
 
 export interface FakeMagickVoiceOptions {
-  /** What `me()` answers. Default `FAKE_IDENTITY`. */
+  /** What `me()` answers, and the scopes the messaging methods check. Default `FAKE_IDENTITY`. */
   identity?: Me;
   /** When given, checked with the real client's key rules (so a bad key fails here too). */
   apiKey?: string;
+  /** The messaging state (default `FAKE_CONNECTIONS`, `FAKE_TEMPLATES`, no messages). */
+  messaging?: FakeMessagingOptions;
+  /** The clock for message timestamps. Default `() => new Date()`. */
+  now?: () => Date;
 }
+
+/** `failNext`'s options: the error's fields, and optionally the one method it is for. */
+export interface FailNextInit extends ErrorForCodeInit {
+  /** Only the next call of this method fails (default: the next call of any method). */
+  method?: FakeMethod;
+}
+
+const IDEMPOTENCY_KEY = /^[\x20-\x7e]{1,255}$/;
+
+type StoredSend = { hash: string; outcome: FakeOutcome<Message> };
 
 /**
  * An in-memory stand-in for `MagickVoice`: the same public methods, no network. It does not
- * retry: a queued error is what the real client would throw after its retries.
+ * retry: a queued error is what the real client would throw after its retries. Its messaging
+ * methods answer from `messaging` (a `FakeMessaging`) under the API's rules, `Idempotency-Key`
+ * included: the same key and body again is the first answer with `idempotentReplayed: true`; the
+ * same key with another body is `ConflictError` `idempotency_key_reused`.
  */
 export class FakeMagickVoice implements MagickVoiceClient {
   identity: Me;
   /** Every call, in order. */
   readonly calls: FakeCall[] = [];
-  readonly #errors: MagickVoiceError[] = [];
+  /** Connections, templates, messages and credits: script them here. */
+  readonly messaging: FakeMessaging;
+  readonly connections: ConnectionsResource;
+  readonly templates: TemplatesResource;
+  readonly messages: MessagesResource;
+  readonly #errors: { error: MagickVoiceError; method: FakeMethod | undefined }[] = [];
+  readonly #sends = new Map<string, StoredSend>();
   #counter = 0;
 
   constructor(options: FakeMagickVoiceOptions = {}) {
     if (options.apiKey !== undefined) new MagickVoice(options.apiKey);
     this.identity = structuredClone(options.identity ?? (FAKE_IDENTITY as Me));
+    this.messaging = new FakeMessaging({ ...(options.now ? { now: options.now } : {}), ...options.messaging });
+    const m = this.messaging;
+    this.connections = {
+      list: (params?: ListConnectionsParams, opts?: RequestOptions) =>
+        this.#list('connections.list', params, opts, (q) => m.listConnections(q)),
+      get: async (id: string, opts?: RequestOptions) =>
+        this.#one('connections.get', id, opts, () => m.getConnection(id)) as Promise<WithRequestId<Connection>>,
+    };
+    this.templates = {
+      list: (params?: ListTemplatesParams, opts?: RequestOptions) =>
+        this.#list('templates.list', params, opts, (q) => m.listTemplates(q)),
+      get: async (id: string, opts?: RequestOptions) =>
+        this.#one('templates.get', id, opts, () => m.getTemplate(id)) as Promise<WithRequestId<Template>>,
+    };
+    this.messages = {
+      send: (body: SendMessageParams, opts?: RequestOptions) => this.#send(body, opts),
+      retrieve: async (id: string, opts?: RequestOptions) =>
+        this.#one('messages.retrieve', id, opts, () => m.retrieveMessage(id)) as Promise<WithRequestId<Message>>,
+      list: (params?: ListMessagesParams, opts?: RequestOptions) =>
+        this.#list('messages.list', params, opts, (q) => m.listMessages(q)),
+    };
   }
 
   async me(options?: RequestOptions): Promise<WithRequestId<Me>> {
-    this.calls.push({ method: 'me', options });
-    if (options?.signal?.aborted) throw options.signal.reason;
-    const error = this.#errors.shift();
-    if (error) throw error;
+    this.#begin({ method: 'me', options });
     const data = structuredClone(this.identity);
     Object.defineProperty(data, 'requestId', { value: this.#nextRequestId(), enumerable: false });
     return data as WithRequestId<Me>;
@@ -42,12 +126,16 @@ export class FakeMagickVoice implements MagickVoiceClient {
 
   /**
    * Makes the next call throw: pass an error, or a code (built exactly as the real client
-   * would, e.g. `failNext('rate_limited', { retryAfter: 3 })`). Calls queue up.
+   * would, e.g. `failNext('rate_limited', { retryAfter: 3 })`). With `method`, only the next call
+   * of that method (`failNext('validation_failed', { method: 'messages.send', details: { reason:
+   * 'rejected_by_provider' } })`). Calls queue up.
    */
-  failNext(error: MagickVoiceError | AnyErrorCode, init: ErrorForCodeInit = {}): this {
-    this.#errors.push(
-      error instanceof MagickVoiceError ? error : errorForCode(error, { requestId: this.#nextRequestId(), ...init }),
-    );
+  failNext(error: MagickVoiceError | AnyErrorCode, init: FailNextInit = {}): this {
+    const { method, ...rest } = init;
+    this.#errors.push({
+      error: error instanceof MagickVoiceError ? error : errorForCode(error, { requestId: this.#nextRequestId(), ...rest }),
+      method,
+    });
     return this;
   }
 
@@ -56,11 +144,110 @@ export class FakeMagickVoice implements MagickVoiceClient {
     return this;
   }
 
-  /** Forget calls and queued errors. */
+  /** Forget calls, queued errors and stored idempotency keys; the messaging state goes back to its start. */
   reset(): this {
     this.calls.length = 0;
     this.#errors.length = 0;
+    this.#sends.clear();
+    this.messaging.reset();
     return this;
+  }
+
+  /** Records the call, then honours an abort and a queued error for it. */
+  #begin(call: FakeCall): void {
+    this.calls.push(call);
+    if (call.options?.signal?.aborted) throw call.options.signal.reason;
+    const index = this.#errors.findIndex((e) => e.method === undefined || e.method === call.method);
+    if (index !== -1) throw this.#errors.splice(index, 1)[0]!.error;
+  }
+
+  #checkScope(scope: Scope): void {
+    if (!this.identity.scopes.includes(scope)) {
+      throw errorForCode('permission_denied', {
+        message: `This key does not have the ${scope} scope.`,
+        requestId: this.#nextRequestId(),
+      });
+    }
+  }
+
+  #refusal(refusal: FakeRefusal): MagickVoiceError {
+    return errorForCode(refusal.code, {
+      status: refusal.status,
+      message: refusal.message,
+      requestId: this.#nextRequestId(),
+      ...(refusal.details ? { details: structuredClone(refusal.details) } : {}),
+    });
+  }
+
+  async #one<T extends object>(
+    method: FakeMethod,
+    id: string,
+    options: RequestOptions | undefined,
+    answer: () => FakeOutcome<T>,
+  ): Promise<WithRequestId<T>> {
+    if (typeof id !== 'string' || id === '') throw new MagickVoiceConfigError(`${method}(id): id must be a non-empty string.`);
+    this.#begin({ method, options, id });
+    this.#checkScope('messaging.read');
+    const outcome = answer();
+    if (!outcome.ok) throw this.#refusal(outcome);
+    return Object.defineProperty(outcome.value, 'requestId', { value: this.#nextRequestId(), enumerable: false }) as WithRequestId<T>;
+  }
+
+  #list<T>(
+    method: FakeMethod,
+    params: object | undefined,
+    options: RequestOptions | undefined,
+    answer: (query: Record<string, string>) => FakeOutcome<ListResponse<T>>,
+  ): PagePromise<T> {
+    if (params !== undefined && (typeof params !== 'object' || params === null || Array.isArray(params))) {
+      throw new MagickVoiceConfigError(`${method}(params): params must be an object.`);
+    }
+    const filters = { ...(params as Record<string, unknown> | undefined) };
+    const fetchPage = async (cursor: string | null): Promise<Page<T>> => {
+      const asked = cursor === null ? filters : { ...filters, cursor };
+      this.#begin({ method, options, params: structuredClone(asked) });
+      this.#checkScope('messaging.read');
+      // As the query string carries them: strings, without undefined or null.
+      const query: Record<string, string> = {};
+      for (const [k, v] of Object.entries(asked)) if (v !== undefined && v !== null) query[k] = String(v);
+      const outcome = answer(query);
+      if (!outcome.ok) throw this.#refusal(outcome);
+      return new Page(outcome.value, fetchPage, this.#nextRequestId());
+    };
+    return new PagePromise(() => fetchPage(null));
+  }
+
+  async #send(body: SendMessageParams, options: RequestOptions = {}): Promise<SentMessage> {
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) {
+      throw new MagickVoiceConfigError('messages.send(body): body must be an object.');
+    }
+    const idempotencyKey = options.idempotencyKey ?? randomUUID();
+    if (!IDEMPOTENCY_KEY.test(idempotencyKey)) {
+      throw new MagickVoiceConfigError('options.idempotencyKey must be 1 to 255 printable ASCII characters.');
+    }
+    this.#begin({ method: 'messages.send', options, body: structuredClone(body), idempotencyKey });
+    this.#checkScope('messaging.send');
+    const shape = this.messaging.validateSendBody(body);
+    if (shape !== null) throw this.#refusal(shape); // the API checks the shape before the key: not stored
+
+    const hash = canonicalJson(body);
+    const stored = this.#sends.get(idempotencyKey);
+    if (stored !== undefined && stored.hash !== hash) {
+      throw errorForCode('idempotency_key_reused', {
+        message: 'This Idempotency-Key was already used with a different request.',
+        requestId: this.#nextRequestId(),
+      });
+    }
+    const replayed = stored !== undefined;
+    const outcome = stored?.outcome ?? this.messaging.send(body);
+    // As the API: every answer is stored except 402 (and 409, 429, 5xx, which this fake never makes).
+    if (!replayed && (outcome.ok || outcome.status !== 402)) this.#sends.set(idempotencyKey, { hash, outcome });
+    if (!outcome.ok) throw this.#refusal(outcome);
+    const data = structuredClone(outcome.value);
+    for (const [name, value] of Object.entries({ requestId: this.#nextRequestId(), idempotentReplayed: replayed, idempotencyKey })) {
+      Object.defineProperty(data, name, { value, enumerable: false });
+    }
+    return data as SentMessage;
   }
 
   #nextRequestId(): string {

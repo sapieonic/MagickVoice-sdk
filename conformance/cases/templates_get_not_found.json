@@ -1,0 +1,18 @@
+{
+  "name": "templates_get_not_found",
+  "description": "An unknown template id is 404 not_found.",
+  "request": {
+    "method": "get_template",
+    "id": "7e000000-0000-4000-8000-00000000ffff"
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "NotFoundError",
+      "code": "not_found",
+      "status": 404,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 1
+}

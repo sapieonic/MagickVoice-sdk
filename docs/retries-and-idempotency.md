@@ -25,13 +25,26 @@ A `signal` aborts the wait too. `timeoutMs` is per attempt.
 
 ## Idempotency keys
 
-Every POST is sent with an `Idempotency-Key` header. (0.1 has no public POST method yet; every
-one added later takes this option.) Pass your own key to make a call safe to repeat across
-processes, for example your own record's id: `` { idempotencyKey: `reminder-${reminder.id}` } ``.
+Every POST (today: `messages.send`) is sent with an `Idempotency-Key` header. Pass your own key
+to make a call safe to repeat across processes, for example your own record's id:
+`` { idempotencyKey: `reminder-${reminder.id}` } ``.
 
 When you pass none, the client generates one (a UUID) per call. Either way, **every retry of
 that call resends the same key**, so the server replays its stored answer instead of acting twice
 (the replay carries `Idempotent-Replayed: true`).
+
+Why generate one rather than demand one: a POST without a key is refused by the API, and the
+client's own retries (timeouts, resets, 5xx, 429, 409 `conflict`) are only safe with one key
+across them, so the SDK never sends a POST without it. A generated key cannot protect a second
+*call*, though: if your code may call `send` again for the same message (a job retry, a restart),
+pass your own key. `maxRetries: 0` turns the client's retries off; the key is still sent, so a
+retry you make yourself with the same key is just as safe.
+
+`messages.send` resolves to the message with, non-enumerable: `idempotentReplayed` (the
+response's `Idempotent-Replayed: true`), `idempotencyKey` (the key sent, yours or the generated
+one) and `requestId`. On a replay, `requestId` is the replay's own `X-Request-Id`; a replayed
+error's envelope keeps the original request's `request_id`, but the SDK reports the header's, as
+for every error.
 
 Server rules (24 hours per API key):
 

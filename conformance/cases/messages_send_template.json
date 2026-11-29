@@ -1,0 +1,64 @@
+{
+  "name": "messages_send_template",
+  "description": "messages.send with template variables: 201, a queued Message, not a replay; sent with a generated Idempotency-Key and a JSON body.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+919876543210",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en",
+        "variables": {
+          "customer_name": "Asha",
+          "amount": "1,250",
+          "button.0.1": "inv-9"
+        }
+      }
+    }
+  },
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "3e000000-0000-4000-8000-000000000001",
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "channel": "whatsapp",
+      "to": "+919876543210",
+      "type": "template",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en"
+      },
+      "status": "queued",
+      "failure": null,
+      "created_at": "2026-01-02T00:00:00.000Z",
+      "updated_at": "2026-01-02T00:00:00.000Z",
+      "sent_at": null,
+      "delivered_at": null,
+      "read_at": null,
+      "failed_at": null
+    },
+    "idempotent_replayed": false,
+    "request_id": "req_fake_000001"
+  },
+  "expect_attempts": 1,
+  "expect_request_lines": [
+    {
+      "method": "POST",
+      "path": "/integrations/v1/messages",
+      "query": {}
+    }
+  ],
+  "expect_requests": {
+    "present": [
+      "idempotency-key"
+    ],
+    "equal": {
+      "content-type": "application/json"
+    },
+    "match": {
+      "idempotency-key": "^[\\x20-\\x7e]{1,255}$"
+    },
+    "authorized": true
+  }
+}

@@ -1,5 +1,7 @@
 export { FakeMagickVoice } from './fake-client.js';
-export type { FakeCall, FakeMagickVoiceOptions } from './fake-client.js';
+export type { FailNextInit, FakeCall, FakeMagickVoiceOptions, FakeMethod } from './fake-client.js';
+export { FAKE_CONNECTIONS, FAKE_TEMPLATES, FakeMessaging } from './messaging.js';
+export type { FakeMessagingOptions, FakeOutcome, FakeRefusal, MessageStatusChange } from './messaging.js';
 export { FAKE_API_KEY, FAKE_IDENTITY, createFakeHandler, redactKey, startFakeServer } from './server.js';
 export type {
   FakeHandler,

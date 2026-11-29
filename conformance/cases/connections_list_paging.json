@@ -1,0 +1,69 @@
+{
+  "name": "connections_list_paging",
+  "description": "connections.list auto-pages newest first, passing next_cursor back as cursor with the same filters.",
+  "request": {
+    "method": "list_connections",
+    "params": {
+      "limit": 2
+    }
+  },
+  "server": [],
+  "expect": {
+    "result": [
+      {
+        "id": "c0000000-0000-4000-8000-000000000003",
+        "channel": "whatsapp",
+        "name": "Fake inactive number",
+        "status": "inactive",
+        "phone_number": null,
+        "created_at": "2026-01-01T00:00:03.000Z",
+        "updated_at": "2026-01-01T00:00:03.000Z"
+      },
+      {
+        "id": "c0000000-0000-4000-8000-000000000002",
+        "channel": "whatsapp_personal",
+        "name": "Fake personal WhatsApp",
+        "status": "active",
+        "phone_number": "+919800000002",
+        "created_at": "2026-01-01T00:00:02.000Z",
+        "updated_at": "2026-01-01T00:00:02.000Z"
+      },
+      {
+        "id": "c0000000-0000-4000-8000-000000000001",
+        "channel": "whatsapp",
+        "name": "Fake WhatsApp Business",
+        "status": "active",
+        "phone_number": "+919800000001",
+        "created_at": "2026-01-01T00:00:01.000Z",
+        "updated_at": "2026-01-01T00:00:01.000Z"
+      }
+    ],
+    "request_id": "req_fake_000001"
+  },
+  "expect_attempts": 2,
+  "expect_delays_ms": [],
+  "expect_request_lines": [
+    {
+      "method": "GET",
+      "path": "/integrations/v1/connections",
+      "query": {
+        "limit": "2"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/integrations/v1/connections",
+      "query": {
+        "limit": "2",
+        "cursor": "cur_2"
+      }
+    }
+  ],
+  "expect_requests": {
+    "absent": [
+      "idempotency-key",
+      "content-type"
+    ],
+    "authorized": true
+  }
+}

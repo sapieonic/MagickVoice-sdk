@@ -1,0 +1,30 @@
+{
+  "name": "messages_send_connection_not_found",
+  "description": "A connection_id that is not the account's: 404 not_found.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "00000000-0000-4000-8000-000000000000",
+      "to": "+919876543210",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en",
+        "variables": {
+          "customer_name": "Asha",
+          "amount": "1,250",
+          "button.0.1": "inv-9"
+        }
+      }
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "NotFoundError",
+      "code": "not_found",
+      "status": 404,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 1
+}

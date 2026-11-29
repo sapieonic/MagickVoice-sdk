@@ -1,0 +1,31 @@
+{
+  "name": "messages_send_invalid_to_not_e164",
+  "description": "A body with a to that is not E.164 fails the request schema: 400 invalid_request, ValidationError, not retried.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "09876543210",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en",
+        "variables": {
+          "customer_name": "Asha",
+          "amount": "1,250",
+          "button.0.1": "inv-9"
+        }
+      }
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "invalid_request",
+      "status": 400,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

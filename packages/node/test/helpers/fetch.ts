@@ -42,7 +42,7 @@ export const KEY = 'mvk_live_' + 'a1'.repeat(20);
 export const noSleep = async (): Promise<void> => {};
 
 /** The rejection of `promise` (fails the test if it resolves). */
-export async function caught<E = Error>(promise: Promise<unknown>): Promise<E> {
+export async function caught<E = Error>(promise: PromiseLike<unknown>): Promise<E> {
   try {
     await promise;
   } catch (err) {

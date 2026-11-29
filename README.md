@@ -4,7 +4,7 @@ Client libraries for the MagickVoice Integrations API (`/integrations/v1`).
 
 | Package | Path | Status |
 |---|---|---|
-| `@magickvoice/sdk` (Node.js 20+) | [`packages/node`](packages/node) | 0.1: `me()`, errors, retries, idempotency, pagination helper, test fakes |
+| `@magickvoice/sdk` (Node.js 20+) | [`packages/node`](packages/node) | 0.2: `me()`, connections, templates, messages (WhatsApp), errors, retries, idempotency, auto-paging lists, test fakes |
 | Python | `packages/python` | later; will pass the same [conformance cases](conformance) |
 
 ```ts
@@ -12,14 +12,23 @@ import { MagickVoice } from '@magickvoice/sdk';
 
 const mv = new MagickVoice(process.env.MAGICKVOICE_API_KEY);
 const me = await mv.me();
+
+for await (const c of mv.connections.list({ channel: 'whatsapp' })) console.log(c.id, c.status);
+const message = await mv.messages.send(
+  { connection_id, to: '+919876543210', template: { name: 'welcome', language: 'en' } },
+  { idempotencyKey: `welcome-${customer.id}` },
+);
+const latest = await mv.messages.retrieve(message.id);
 ```
 
 ## Docs
 
 - [Quickstart](docs/quickstart.md)
+- [Messaging](docs/messaging.md): connections, templates, sending, status, 422 reasons
 - [Errors](docs/errors.md): classes, codes, fields
 - [Retries and idempotency](docs/retries-and-idempotency.md)
-- [Testing with the fake](docs/testing.md): `FakeMagickVoice`, `startFakeServer()`, `createFakeHandler()`
+- [Testing with the fake](docs/testing.md): `FakeMagickVoice`, `startFakeServer()`, `createFakeHandler()`,
+  `FakeMessaging` (scriptable connections, templates, messages and their status)
 
 ## Layout
 
@@ -53,14 +62,11 @@ Releases are cut by release-please from Conventional Commit titles (`feat(node):
 hand-edit a version, a `CHANGELOG.md` or `.release-please-manifest.json`. Nothing is published
 to npm yet: the workflow opens and updates the release pull request only.
 
-**The first release is 0.1.0.** The manifest already says `0.1.0` (the version in
-`package.json`), but no `node-v0.1.0` release exists, so release-please would treat 0.1.0 as
-released and propose 0.2.0 from the `feat` commits. `"release-as": "0.1.0"` on `packages/node`
-in `release-please-config.json` is release-please's standard way to pin the next version: the
-first release pull request is 0.1.0. **Remove `release-as` in the pull request after that
-release is merged**, or every later release pull request stays pinned to 0.1.0. (A
-`bootstrap-sha` only limits which commits go into the first changelog; it does not set the
-version, so it is not needed here.)
+0.1.0 was released (`node-v0.1.0`) with `"release-as": "0.1.0"` pinning the first release; the
+pin is removed now, so release-please picks each next version from the commits. Before 1.0
+(`bump-minor-pre-major: true`, `bump-patch-for-minor-pre-major: false`) a `feat` bumps the minor
+(0.1.0 to 0.2.0), a `fix` the patch, and a breaking change (`!` or `BREAKING CHANGE:`) the minor
+too. No `Release-As` footer is needed for 0.2.0.
 
 `packages/node/package.json` is ready for publishing (`publishConfig`: `access: public`,
 `provenance: true`; `repository` is set, which npm's provenance check requires). Provenance

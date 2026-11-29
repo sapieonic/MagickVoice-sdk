@@ -1,0 +1,71 @@
+{
+  "name": "messages_send_rate_limited_retry_after",
+  "description": "A 429 with Retry-After: 2 is retried after exactly 2000 ms with the same key, then sends.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+919876543210",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en",
+        "variables": {
+          "customer_name": "Asha",
+          "amount": "1,250",
+          "button.0.1": "inv-9"
+        }
+      }
+    }
+  },
+  "server": [
+    {
+      "status": 429,
+      "headers": {
+        "x-request-id": "req_rl",
+        "retry-after": "2"
+      },
+      "body": {
+        "error": {
+          "code": "rate_limited",
+          "message": "Example rate_limited.",
+          "request_id": "req_rl"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "id": "3e000000-0000-4000-8000-000000000001",
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "channel": "whatsapp",
+      "to": "+919876543210",
+      "type": "template",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en"
+      },
+      "status": "queued",
+      "failure": null,
+      "created_at": "2026-01-02T00:00:00.000Z",
+      "updated_at": "2026-01-02T00:00:00.000Z",
+      "sent_at": null,
+      "delivered_at": null,
+      "read_at": null,
+      "failed_at": null
+    }
+  },
+  "expect_attempts": 2,
+  "expect_delays_ms": [
+    2000
+  ],
+  "expect_requests": {
+    "present": [
+      "idempotency-key"
+    ],
+    "same_across_attempts": [
+      "idempotency-key"
+    ],
+    "body_same_across_attempts": true,
+    "authorized": true
+  }
+}

@@ -1,0 +1,52 @@
+{
+  "name": "messages_send_422_rejected_by_provider",
+  "description": "The provider refused the send: 422 validation_failed with details.reason rejected_by_provider (scripted).",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+919876543210",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en",
+        "variables": {
+          "customer_name": "Asha",
+          "amount": "1,250",
+          "button.0.1": "inv-9"
+        }
+      }
+    }
+  },
+  "server": [
+    {
+      "status": 422,
+      "headers": {
+        "x-request-id": "req_rbp"
+      },
+      "body": {
+        "error": {
+          "code": "validation_failed",
+          "message": "Example validation_failed.",
+          "request_id": "req_rbp",
+          "details": {
+            "reason": "rejected_by_provider"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "validation_failed",
+      "status": 422,
+      "retryable": false,
+      "details": {
+        "reason": "rejected_by_provider"
+      },
+      "request_id": "req_rbp"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

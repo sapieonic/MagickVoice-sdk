@@ -1,0 +1,29 @@
+{
+  "name": "connections_get",
+  "description": "connections.get answers the Connection and its request id.",
+  "request": {
+    "method": "get_connection",
+    "id": "c0000000-0000-4000-8000-000000000001"
+  },
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "c0000000-0000-4000-8000-000000000001",
+      "channel": "whatsapp",
+      "name": "Fake WhatsApp Business",
+      "status": "active",
+      "phone_number": "+919800000001",
+      "created_at": "2026-01-01T00:00:01.000Z",
+      "updated_at": "2026-01-01T00:00:01.000Z"
+    },
+    "request_id": "req_fake_000001"
+  },
+  "expect_attempts": 1,
+  "expect_request_lines": [
+    {
+      "method": "GET",
+      "path": "/integrations/v1/connections/c0000000-0000-4000-8000-000000000001",
+      "query": {}
+    }
+  ]
+}

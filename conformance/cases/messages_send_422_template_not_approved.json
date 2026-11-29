@@ -1,0 +1,32 @@
+{
+  "name": "messages_send_422_template_not_approved",
+  "description": "Sending a template that is not approved: 422 validation_failed with details.reason template_not_approved; ValidationError, not retried.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+919876543210",
+      "template": {
+        "name": "festive_offer",
+        "language": "en",
+        "variables": {
+          "1": "20%"
+        }
+      }
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "validation_failed",
+      "status": 422,
+      "retryable": false,
+      "details": {
+        "reason": "template_not_approved"
+      }
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

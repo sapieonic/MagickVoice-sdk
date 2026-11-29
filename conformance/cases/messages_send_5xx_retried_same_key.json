@@ -1,0 +1,91 @@
+{
+  "name": "messages_send_5xx_retried_same_key",
+  "description": "A 500 then a 503 are retried with backoff, the caller's key and the same body each time; the third attempt sends.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+919876543210",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en",
+        "variables": {
+          "customer_name": "Asha",
+          "amount": "1,250",
+          "button.0.1": "inv-9"
+        }
+      }
+    },
+    "options": {
+      "idempotency_key": "send-5xx"
+    }
+  },
+  "server": [
+    {
+      "status": 500,
+      "headers": {
+        "x-request-id": "req_500"
+      },
+      "body": {
+        "error": {
+          "code": "internal_error",
+          "message": "Example internal_error.",
+          "request_id": "req_500"
+        }
+      }
+    },
+    {
+      "status": 503,
+      "headers": {
+        "x-request-id": "req_503"
+      },
+      "body": {
+        "error": {
+          "code": "service_unavailable",
+          "message": "Example service_unavailable.",
+          "request_id": "req_503"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "id": "3e000000-0000-4000-8000-000000000001",
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "channel": "whatsapp",
+      "to": "+919876543210",
+      "type": "template",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en"
+      },
+      "status": "queued",
+      "failure": null,
+      "created_at": "2026-01-02T00:00:00.000Z",
+      "updated_at": "2026-01-02T00:00:00.000Z",
+      "sent_at": null,
+      "delivered_at": null,
+      "read_at": null,
+      "failed_at": null
+    },
+    "idempotent_replayed": false
+  },
+  "expect_attempts": 3,
+  "expect_delays_ms": [
+    250,
+    500
+  ],
+  "expect_requests": {
+    "present": [
+      "idempotency-key"
+    ],
+    "same_across_attempts": [
+      "idempotency-key"
+    ],
+    "body_same_across_attempts": true,
+    "authorized": true,
+    "equal": {
+      "idempotency-key": "send-5xx"
+    }
+  }
+}

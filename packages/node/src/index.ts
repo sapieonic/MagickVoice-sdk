@@ -6,6 +6,9 @@ export {
   MAX_MAX_RETRIES,
 } from './client.js';
 export type { ClientOptions, HttpMethod, MagickVoiceClient, RawRequest, RawResponse } from './client.js';
+export { Connections, Messages, Templates } from './resources.js';
+export type { ConnectionsResource, MessagesResource, Requester, TemplatesResource } from './resources.js';
+export { SEND_MESSAGE_VALIDATION_REASONS } from './types.js';
 export {
   APIConnectionError,
   APIError,
@@ -36,13 +39,30 @@ export {
   retryDelayMs,
 } from './retry.js';
 export type {
+  Channel,
   ClientErrorCode,
+  Connection,
   ErrorCode,
   ErrorEnvelope,
+  ListConnectionsParams,
+  ListMessagesParams,
   ListResponse,
+  ListTemplatesParams,
   Me,
+  Message,
+  MessageFailure,
+  MessageFailureCode,
+  MessageStatus,
   RequestOptions,
   Scope,
+  SendMessageParams,
+  SendMessageTemplate,
+  SendMessageValidationReason,
+  SentMessage,
+  Template,
+  TemplateComponent,
+  TemplateParameter,
+  TemplateStatus,
   WithRequestId,
 } from './types.js';
 export { VERSION } from './version.js';

@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MagickVoice, MagickVoiceError } from '../src/index.js';
-import type { RequestOptions } from '../src/index.js';
+import type { PagePromise, RequestOptions, SendMessageParams } from '../src/index.js';
 import { FAKE_API_KEY, startFakeServer } from '../src/testing/index.js';
 import type { FakeServer, RecordedRequest, ScriptedResponse } from '../src/testing/index.js';
 
@@ -23,19 +23,33 @@ interface CaseOptions {
   timeout_ms?: number;
   max_retries?: number;
 }
+type CaseMethod =
+  | 'me'
+  | 'post_test_echo'
+  | 'list_connections'
+  | 'get_connection'
+  | 'list_templates'
+  | 'get_template'
+  | 'send_message'
+  | 'retrieve_message'
+  | 'list_messages';
+interface CaseCall {
+  method: CaseMethod;
+  body?: unknown;
+  params?: Record<string, string | number | boolean>;
+  id?: string;
+  options?: CaseOptions;
+}
 interface ConformanceCase {
   name: string;
   description: string;
-  request: {
-    method: 'me' | 'post_test_echo';
-    body?: unknown;
-    options?: CaseOptions;
-    override_headers?: Record<string, string | null>;
-  };
+  request: CaseCall & { override_headers?: Record<string, string | null> };
+  setup?: CaseCall[];
+  fake_state?: { credits?: number | null };
   client_options?: { api_key?: string; timeout_ms?: number; max_retries?: number };
   server: CaseResponse | CaseResponse[];
   expect:
-    | { result: unknown; request_id?: string | null }
+    | { result: unknown; request_id?: string | null; idempotent_replayed?: boolean }
     | {
         error: {
           class: string;
@@ -47,6 +61,7 @@ interface ConformanceCase {
           details?: Record<string, unknown> | null;
         };
       };
+  expect_request_lines?: { method: string; path: string; query: Record<string, string> }[];
   expect_attempts?: number;
   expect_delays_ms?: number[];
   expect_requests?: {
@@ -72,6 +87,50 @@ const cases = files.map((file) => ({
 
 /** The fixed jitter source every runner uses, so backoff waits are exact. */
 const RANDOM = 0.5;
+/** The fake's fixed clock, so the timestamps it writes are exact. */
+const FAKE_NOW = '2026-01-02T00:00:00.000Z';
+
+interface CallResult {
+  data: unknown;
+  requestId: string | null;
+  idempotentReplayed?: boolean;
+}
+
+/** One call through the SDK's public method for `call.method` (lists walked to the end). */
+async function invoke(mv: MagickVoice, call: CaseCall, options: RequestOptions): Promise<CallResult> {
+  const walk = async <T>(pager: PagePromise<T>): Promise<CallResult> => {
+    const first = await pager;
+    const items: T[] = [];
+    for await (const item of first) items.push(item);
+    return { data: items, requestId: first.requestId };
+  };
+  const one = <T extends { requestId: string | null }>(r: T): CallResult => ({ data: r, requestId: r.requestId });
+  const params = call.params as never;
+  switch (call.method) {
+    case 'me':
+      return one(await mv.me(options));
+    case 'post_test_echo': {
+      const res = await mv._request({ method: 'POST', path: '/integrations/v1/_test/echo', body: call.body ?? {} }, options);
+      return { data: res.data, requestId: res.requestId };
+    }
+    case 'list_connections':
+      return walk(mv.connections.list(params, options));
+    case 'list_templates':
+      return walk(mv.templates.list(params, options));
+    case 'list_messages':
+      return walk(mv.messages.list(params, options));
+    case 'get_connection':
+      return one(await mv.connections.get(call.id!, options));
+    case 'get_template':
+      return one(await mv.templates.get(call.id!, options));
+    case 'retrieve_message':
+      return one(await mv.messages.retrieve(call.id!, options));
+    case 'send_message': {
+      const sent = await mv.messages.send(call.body as SendMessageParams, options);
+      return { data: sent, requestId: sent.requestId, idempotentReplayed: sent.idempotentReplayed };
+    }
+  }
+}
 
 function toScripted(r: CaseResponse): ScriptedResponse {
   return {
@@ -111,7 +170,7 @@ function toRequestOptions(o: CaseOptions | undefined): RequestOptions {
 
 let server: FakeServer;
 beforeAll(async () => {
-  server = await startFakeServer();
+  server = await startFakeServer({ now: () => new Date(FAKE_NOW) });
 });
 afterAll(async () => {
   await server.close();
@@ -136,6 +195,7 @@ describe('conformance case files', () => {
 describe('conformance', () => {
   it.each(cases)('$data.name', async ({ data: c }) => {
     server.reset();
+    if (c.fake_state?.credits !== undefined) server.messaging.setCredits(c.fake_state.credits);
     const steps = Array.isArray(c.server) ? c.server : [c.server];
     server.enqueue(...steps.map(toScripted));
 
@@ -150,21 +210,17 @@ describe('conformance', () => {
       },
       random: () => RANDOM,
     });
-    const options = toRequestOptions(c.request.options);
+    for (const call of c.setup ?? []) {
+      // Setup outcomes are not checked (a setup send may be refused on purpose).
+      await invoke(mv, call, toRequestOptions(call.options)).catch(() => undefined);
+    }
+    const before = server.requests.length;
+    delays.length = 0;
 
-    let result: { data: unknown; requestId: string | null } | undefined;
+    let result: CallResult | undefined;
     let error: unknown;
     try {
-      if (c.request.method === 'me') {
-        const me = await mv.me(options);
-        result = { data: me, requestId: me.requestId };
-      } else {
-        const res = await mv._request(
-          { method: 'POST', path: '/integrations/v1/_test/echo', body: c.request.body ?? {} },
-          options,
-        );
-        result = { data: res.data, requestId: res.requestId };
-      }
+      result = await invoke(mv, c.request, toRequestOptions(c.request.options));
     } catch (err) {
       error = err;
     }
@@ -173,6 +229,7 @@ describe('conformance', () => {
       expect(error, 'expected a result, got an error').toBeUndefined();
       expect(result!.data).toEqual(c.expect.result);
       if (c.expect.request_id !== undefined) expect(result!.requestId).toBe(c.expect.request_id);
+      if (c.expect.idempotent_replayed !== undefined) expect(result!.idempotentReplayed).toBe(c.expect.idempotent_replayed);
     } else {
       const want = c.expect.error;
       expect(result, 'expected an error, got a result').toBeUndefined();
@@ -188,7 +245,10 @@ describe('conformance', () => {
       if (want.details !== undefined) expect(got.details).toEqual(want.details);
     }
 
-    const requests: RecordedRequest[] = server.requests;
+    const requests: RecordedRequest[] = server.requests.slice(before);
+    if (c.expect_request_lines !== undefined) {
+      expect(requests.map((r) => ({ method: r.method, path: r.path, query: r.query }))).toEqual(c.expect_request_lines);
+    }
     if (c.expect_attempts !== undefined) expect(requests).toHaveLength(c.expect_attempts);
     if (c.expect_delays_ms !== undefined) expect(delays).toEqual(c.expect_delays_ms);
     const checks = c.expect_requests;

@@ -3,7 +3,9 @@ import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { ERROR_CODES, isKnownErrorCode } from '@magickvoice/sdk';
-import type { AnyErrorCode, Me } from '@magickvoice/sdk';
+import type { AnyErrorCode, Me, Scope } from '@magickvoice/sdk';
+import { FakeMessaging } from './messaging.js';
+import type { FakeMessagingOptions, FakeOutcome } from './messaging.js';
 
 /** The key the fake accepts unless told otherwise. Not a real key. */
 export const FAKE_API_KEY = 'mvk_live_0123456789abcdef0123456789abcdef01234567';
@@ -92,7 +94,8 @@ export interface RecordedRequest {
   query: Record<string, string>;
   /**
    * Lower-case header names. `authorization` is recorded redacted
-   * (`Bearer mvk_live_012345...4567`), never the key itself.
+   * (`Bearer mvk_live_012345...4567`), never the key itself; the key is also cut from the
+   * recorded body and query, wherever a caller put it.
    */
   headers: Record<string, string>;
   /** Whether the request carried a bearer key the fake accepts. */
@@ -122,6 +125,13 @@ export interface FakeServerOptions {
   maxRecordedRequests?: number;
   /** A larger request body gets 413 without being kept. Default 1 MiB. */
   maxBodyBytes?: number;
+  /**
+   * The messaging state: connections, templates, messages, credits (default `FAKE_CONNECTIONS`,
+   * `FAKE_TEMPLATES`, no messages, unlimited credits). Scripted through `handler.messaging`.
+   */
+  messaging?: FakeMessagingOptions;
+  /** The clock for the timestamps the fake writes (messages). Default `() => new Date()`. */
+  now?: () => Date;
   /** The idempotency store (every v1 POST) keeps at most this many keys. Default 1000. */
   maxIdempotencyKeys?: number;
   /** ... for this long. Default 24 hours, as the API does. */
@@ -141,7 +151,12 @@ export interface FakeHandler {
   addApiKey(apiKey: string): void;
   revokeApiKey(apiKey: string): void;
   setIdentity(identity: Me | ((apiKey: string) => Me)): void;
-  /** Clear the queue, the recorded requests and the idempotency store. */
+  /**
+   * The connections, templates, messages and credits the messaging routes serve: add or change
+   * them, move a message's status (`setMessageStatus`), read what was sent (`messages`).
+   */
+  readonly messaging: FakeMessaging;
+  /** Clear the queue, the recorded requests and the idempotency store; the messaging state goes back to its start. */
   reset(): void;
   /** Cancel delayed answers still pending. */
   dispose(): void;
@@ -158,6 +173,36 @@ export interface FakeServer extends Omit<FakeHandler, 'dispose'> {
 
 const V1 = '/integrations/v1';
 
+/** A messaging route: which operation, its path id, and the scope it needs. */
+interface MessagingRoute {
+  op: 'listConnections' | 'getConnection' | 'listTemplates' | 'getTemplate' | 'sendMessage' | 'listMessages' | 'getMessage';
+  id?: string;
+  scope: Scope;
+}
+
+function messagingRoute(method: string, path: string): MessagingRoute | null {
+  const m = /^\/integrations\/v1\/(connections|templates|messages)(?:\/([^/]+))?$/.exec(path);
+  if (!m) return null;
+  const [, collection, rawId] = m;
+  let id: string | undefined;
+  if (rawId !== undefined) {
+    try {
+      id = decodeURIComponent(rawId);
+    } catch {
+      return null;
+    }
+  }
+  if (method === 'POST') return collection === 'messages' && id === undefined ? { op: 'sendMessage', scope: 'messaging.send' } : null;
+  if (method !== 'GET') return null;
+  const ops = {
+    connections: ['listConnections', 'getConnection'],
+    templates: ['listTemplates', 'getTemplate'],
+    messages: ['listMessages', 'getMessage'],
+  } as const;
+  const [list, get] = ops[collection as keyof typeof ops];
+  return id === undefined ? { op: list, scope: 'messaging.read' } : { op: get, id, scope: 'messaging.read' };
+}
+
 /** The API's rule for an `Idempotency-Key`: 1 to 255 printable ASCII characters. */
 const IDEMPOTENCY_KEY = /^[\x20-\x7e]{1,255}$/;
 
@@ -170,7 +215,7 @@ function releasesClaim(status: number): boolean {
 }
 
 /** JSON with object keys sorted at every depth, as the API hashes a request body. */
-function canonicalJson(value: unknown): string {
+export function canonicalJson(value: unknown): string {
   if (value === undefined) return 'null';
   if (value === null || typeof value !== 'object') return JSON.stringify(value);
   if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
@@ -216,6 +261,7 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
   const maxIdempotencyKeys = options.maxIdempotencyKeys ?? 1000;
   const idempotencyTtlMs = options.idempotencyTtlMs ?? 24 * 60 * 60 * 1000;
   const items = options.items ?? Array.from({ length: 7 }, (_, i) => ({ id: `item_${i + 1}` }));
+  const messaging = new FakeMessaging({ ...(options.now ? { now: options.now } : {}), ...options.messaging });
   const queue: ScriptedResponse[] = [];
   const requests: RecordedRequest[] = [];
   const timers = new Set<NodeJS.Timeout>();
@@ -296,6 +342,30 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
       const data = items.slice(offset, offset + limit);
       const next = offset + limit < items.length ? String(offset + limit) : null;
       return { status: 200, body: { data, next_cursor: next } };
+    }
+    const mr = messagingRoute(rec.method, rec.path);
+    if (mr !== null) {
+      const answer = <T>(outcome: FakeOutcome<T>, status = 200): ScriptedResponse =>
+        outcome.ok
+          ? { status, body: outcome.value }
+          : { status: outcome.status, body: envelope(outcome.code, outcome.message, requestId, outcome.details) };
+      switch (mr.op) {
+        case 'listConnections':
+          return answer(messaging.listConnections(rec.query));
+        case 'getConnection':
+          return answer(messaging.getConnection(mr.id!));
+        case 'listTemplates':
+          return answer(messaging.listTemplates(rec.query));
+        case 'getTemplate':
+          return answer(messaging.getTemplate(mr.id!));
+        case 'listMessages':
+          return answer(messaging.listMessages(rec.query));
+        case 'getMessage':
+          return answer(messaging.retrieveMessage(mr.id!));
+        case 'sendMessage':
+          // The shape was checked before the Idempotency-Key (handle).
+          return answer(messaging.send(JSON.parse(rec.body)), 201);
+      }
     }
     if (isEcho(rec)) {
       // The body was checked to be JSON before the Idempotency-Key (handle).
@@ -396,13 +466,19 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     if (headers.authorization !== undefined) {
       headers.authorization = key === '' ? '[redacted]' : `Bearer ${redactKey(key)}`;
     }
+    // The key never reaches a record, wherever a caller put it: it is cut from every other header,
+    // the path, the query and the body too. The fake answers from this record, so it never stores
+    // the key anywhere else either (a message, the idempotency store).
+    const scrub = (text: string): string => (key.length < 8 ? text : text.split(key).join('[redacted]'));
+    for (const [name, value] of Object.entries(headers)) if (name !== 'authorization') headers[name] = scrub(value);
+    const rawBody = tooLarge ? '' : body;
     const rec: RecordedRequest = {
       method: (req.method ?? 'GET').toUpperCase(),
-      path,
-      query: Object.fromEntries(url.searchParams),
+      path: scrub(path),
+      query: Object.fromEntries([...url.searchParams].map(([k, v]) => [scrub(k), scrub(v)])),
       headers,
       authorized: key !== '' && apiKeys.has(key),
-      body: tooLarge ? '' : body,
+      body: scrub(rawBody),
     };
     requests.push(rec);
     if (requests.length > maxRecorded) requests.splice(0, requests.length - maxRecorded);
@@ -419,6 +495,23 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
       return fail(401, 'unauthenticated', 'Missing or unknown integration key.');
     }
     if (tooLarge) return fail(413, 'invalid_request', `The body is larger than ${maxBodyBytes} bytes.`);
+    const mr = messagingRoute(rec.method, rec.path);
+    if (mr !== null) {
+      // As the API: the key's scope, then the request schema (a 400 is neither claimed nor stored
+      // under the Idempotency-Key), before a queued response is taken.
+      const me = typeof identity === 'function' ? identity(key) : identity;
+      if (!me.scopes.includes(mr.scope)) return fail(403, 'permission_denied', `This key does not have the ${mr.scope} scope.`);
+      if (mr.op === 'sendMessage') {
+        let parsed: unknown;
+        try {
+          parsed = rec.body === '' ? undefined : JSON.parse(rec.body);
+        } catch {
+          return fail(400, 'invalid_request', 'The body is not JSON.');
+        }
+        const problem = messaging.validateSendBody(parsed);
+        if (problem !== null) return fail(problem.status, problem.code, problem.message);
+      }
+    }
     if (index === -1 && isEcho(rec) && rec.body !== '') {
       // The API parses the body before it looks at the Idempotency-Key.
       try {
@@ -429,8 +522,8 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     }
     // A POST to a v1 endpoint goes through the Idempotency-Key rules; one to an unknown path gets
     // the 404 without them, as the API's catch-all does.
-    if (rec.method === 'POST' && path.startsWith(`${V1}/`) && (index !== -1 || isEcho(rec))) {
-      return idempotentPost(res, rec, key, `${path}${url.search}`, requestId, index);
+    if (rec.method === 'POST' && rec.path.startsWith(`${V1}/`) && (index !== -1 || isEcho(rec) || mr?.op === 'sendMessage')) {
+      return idempotentPost(res, rec, key, `${rec.path}${scrub(url.search)}`, requestId, index);
     }
     // A scripted response carries exactly the headers scripted; routed answers get an X-Request-Id.
     if (index !== -1) send(res, null, queue.splice(index, 1)[0]!);
@@ -456,6 +549,7 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
   }) as FakeHandler;
 
   Object.defineProperty(handler, 'requests', { value: requests, enumerable: true });
+  Object.defineProperty(handler, 'messaging', { value: messaging, enumerable: true });
   handler.enqueue = (...responses) => {
     queue.push(...responses);
   };
@@ -486,6 +580,7 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     queue.length = 0;
     requests.length = 0;
     idempotency.clear();
+    messaging.reset();
     counter = 0;
   };
   handler.dispose = () => {
@@ -526,6 +621,7 @@ export async function startFakeServer(
     addApiKey: handler.addApiKey,
     revokeApiKey: handler.revokeApiKey,
     setIdentity: handler.setIdentity,
+    messaging: handler.messaging,
     reset: handler.reset,
     close: async () => {
       handler.dispose();

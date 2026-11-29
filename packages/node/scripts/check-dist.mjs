@@ -23,12 +23,14 @@ for (const [label, sdk, testing] of [
     'MagickVoiceError', 'APIError', 'AuthenticationError', 'PermissionDeniedError',
     'InsufficientCreditsError', 'ValidationError', 'NotFoundError', 'RateLimitError',
     'ConflictError', 'APIConnectionError', 'APITimeoutError', 'MagickVoiceConfigError',
-    'Page', 'PagePromise', 'paginate',
+    'Page', 'PagePromise', 'paginate', 'Connections', 'Templates', 'Messages',
   ]) {
     assert.equal(typeof sdk[name], 'function', `${label}: ${name}`);
   }
   assert.equal(typeof testing.FakeMagickVoice, 'function', `${label}: FakeMagickVoice`);
   assert.equal(typeof testing.startFakeServer, 'function', `${label}: startFakeServer`);
+  assert.equal(typeof testing.FakeMessaging, 'function', `${label}: FakeMessaging`);
+  assert.ok(sdk.SEND_MESSAGE_VALIDATION_REASONS.includes('missing_variables'), `${label}: SEND_MESSAGE_VALIDATION_REASONS`);
 
   // The testing entry must throw the main entry's classes (one copy, so instanceof holds).
   const fake = new testing.FakeMagickVoice().failNext('rate_limited', { retryAfter: 2 });
@@ -41,6 +43,19 @@ for (const [label, sdk, testing] of [
     const me = await mv.me();
     assert.equal(me.integration.id, testing.FAKE_IDENTITY.integration.id);
     assert.equal(server.requests[0].headers['user-agent'], `magickvoice-node/${pkg.version}`);
+    // Messaging: a send and its replay, and a 422 thrown as the main entry's class.
+    const body = { connection_id: testing.FAKE_CONNECTIONS[0].id, to: '+919876543210', template: { name: 'welcome', language: 'en' } };
+    const sent = await mv.messages.send(body, { idempotencyKey: `dist-${label}` });
+    const again = await mv.messages.send(body, { idempotencyKey: `dist-${label}` });
+    assert.equal(again.id, sent.id);
+    assert.equal(again.idempotentReplayed, true, `${label}: replay`);
+    await assert.rejects(
+      mv.messages.send({ ...body, template: { name: 'nope', language: 'en' } }),
+      (err) => err instanceof sdk.ValidationError && err.details.reason === 'template_not_found',
+    );
+    let n = 0;
+    for await (const _c of mv.connections.list({ limit: 1 })) n += 1;
+    assert.equal(n, testing.FAKE_CONNECTIONS.length, `${label}: auto-paging`);
   } finally {
     await server.close();
   }

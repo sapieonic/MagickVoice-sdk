@@ -6,15 +6,19 @@
 ## Where it comes from
 
 The source of truth is MagickVoice (Master): it generates `openapi/integrations-v1.yaml` from its
-v1 request and response schemas. **Do not edit the copy here by hand**; change it in Master.
+v1 request and response schemas. **Never change the copy here**: change it in Master, then copy
+Master's file over it unchanged.
 
-The file here now is the phase 1 draft (`info.version: 1.0.0-draft.1`), written from the shared
-contract ahead of Master's generated spec. The first synced file from Master replaces it.
+The file here is Master's generated spec (`info.version: 1.0.0`), copied from Master's
+`openapi/integrations-v1.yaml`; it replaced the phase 1 draft (`1.0.0-draft.1`).
 
 ## How it is synced
 
-Each Master release opens a pull request on this repo that replaces `spec/integrations-v1.yaml`
-with the released file. That PR must also:
+**Today, manually.** Someone copies Master's `openapi/integrations-v1.yaml`, unchanged, over
+`spec/integrations-v1.yaml` in a pull request here. An automated sync (each Master release
+opening that pull request) is planned, not built: nothing in Master or here does it yet.
+
+Either way, the pull request that changes the spec must also:
 
 1. regenerate the types: `npm run generate` (writes `packages/node/src/generated/v1.ts`);
 2. keep `npm run typecheck`, `npm test` and `npm run conformance` green, adding SDK methods or

@@ -47,7 +47,7 @@ fake.messaging.setMessageStatus(sent.id, 'delivered');
 await expect(fake.messages.retrieve(sent.id)).resolves.toMatchObject({ status: 'delivered' });
 
 fake.failNext('validation_failed', { method: 'messages.send', details: { reason: 'rejected_by_provider' } });
-fake.messaging.setCredits(0);                              // the next send is 402
+fake.messaging.setCredits(0);                              // the send after that is 402
 ```
 
 ## Over HTTP: `startFakeServer()`

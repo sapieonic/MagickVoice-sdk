@@ -42,12 +42,17 @@ try {
 | `permission_denied` | 403 | `PermissionDeniedError` | no |
 | `capability_disabled` | 403 | `PermissionDeniedError` | no |
 | `not_found` | 404 | `NotFoundError` | no |
-| `conflict` | 409 | `ConflictError` | no |
+| `conflict` | 409 | `ConflictError` | yes (same key) |
 | `idempotency_key_reused` | 409 | `ConflictError` | no |
 | `validation_failed` | 422 | `ValidationError` | no |
 | `rate_limited` | 429 | `RateLimitError` | yes |
 | `internal_error` | 500 | `APIError` | yes |
 | `service_unavailable` | 503 | `APIError` | yes |
+
+`conflict` means a request with the same `Idempotency-Key` is still being answered; the client
+backs off and resends the **same** key, so the retry gets the first request's stored answer once
+it is done. `idempotency_key_reused` (the key was used for a different request) is final. See
+[retries and idempotency](retries-and-idempotency.md).
 
 The class follows the **code**, not the status (`idempotency_key_reused` is a `ConflictError`
 whatever status carries it).

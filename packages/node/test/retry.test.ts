@@ -70,18 +70,17 @@ describe('retryDelayMs', () => {
 });
 
 describe('which failures are retried', () => {
-  it.each([400, 401, 402, 403, 404, 409, 422])('a %i envelope error is not retried', async (status) => {
-    const codes: Record<number, string> = {
-      400: 'invalid_request',
-      401: 'unauthenticated',
-      402: 'insufficient_credits',
-      403: 'permission_denied',
-      404: 'not_found',
-      409: 'conflict',
-      422: 'validation_failed',
-    };
-    const { mv, stub, sleeps } = client([envelope(status, codes[status]!), json(200, ME)]);
-    await expect(mv.me()).rejects.toMatchObject({ status, retryable: false });
+  it.each([
+    [400, 'invalid_request'],
+    [401, 'unauthenticated'],
+    [402, 'insufficient_credits'],
+    [403, 'permission_denied'],
+    [404, 'not_found'],
+    [409, 'idempotency_key_reused'],
+    [422, 'validation_failed'],
+  ])('a %i %s envelope error is not retried', async (status, code) => {
+    const { mv, stub, sleeps } = client([envelope(status, code), json(200, ME)]);
+    await expect(mv.me()).rejects.toMatchObject({ status, code, retryable: false });
     expect(stub.calls).toHaveLength(1);
     expect(sleeps).toEqual([]);
   });
@@ -93,6 +92,7 @@ describe('which failures are retried', () => {
   });
 
   it.each([
+    ['409 conflict', () => envelope(409, 'conflict')],
     ['429 rate_limited', () => envelope(429, 'rate_limited')],
     ['500 internal_error', () => envelope(500, 'internal_error')],
     ['503 service_unavailable', () => envelope(503, 'service_unavailable')],
@@ -190,6 +190,14 @@ describe('Idempotency-Key', () => {
     expect(new Set(keys).size).toBe(1);
     expect(stub.calls.map((c) => c.init.body)).toEqual(Array(3).fill('{"a":1}'));
     expect(header(stub.calls[0]!, 'content-type')).toBe('application/json');
+  });
+
+  it('a 409 conflict (the first try still in flight) is retried with the same key', async () => {
+    const { mv, stub, sleeps } = client([envelope(409, 'conflict'), envelope(409, 'conflict'), json(200, { ok: true })]);
+    await expect(mv._request({ method: 'POST', path: '/x', body: { n: 1 } })).resolves.toMatchObject({ data: { ok: true } });
+    expect(stub.calls).toHaveLength(3);
+    expect(sleeps).toEqual([250, 500]);
+    expect(new Set(stub.calls.map((c) => header(c, 'idempotency-key'))).size).toBe(1);
   });
 
   it('each POST call gets its own key', async () => {

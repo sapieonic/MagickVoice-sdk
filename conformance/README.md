@@ -79,7 +79,8 @@ HTTP attempt and during the wait between retries stops the call with no further 
 retryable); `idempotency_key_reused` on 422; `details` and the envelope's `request_id` fallback;
 unknown codes by status (4xx, a table status, 5xx); non-envelope bodies (HTML 4xx, JSON-but-not-
 envelope 4xx, 5xx retried to exhaustion, 429); 429 with `Retry-After` honoured then success;
-`Retry-After` as a past HTTP date; `Retry-After` over 60 s not waited for; 5xx retried then
+`Retry-After` as a past HTTP date; 409 `conflict` retried with the same key and body, then
+success; 409 `idempotency_key_reused` on a POST not retried; `Retry-After` over 60 s not waited for; 5xx retried then
 success; retries exhausted; `max_retries: 0` on the client and per call; timeout, and timeout then
 success; connection reset, and reset then success; `Idempotency-Key` generated and resent
 identically across retries, the caller's key resent as given, and the fake's replay; the fake's

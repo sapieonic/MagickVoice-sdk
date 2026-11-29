@@ -19,7 +19,7 @@ export interface ClientOptions {
   baseUrl?: string;
   /** Per-attempt timeout in milliseconds. Default 30000. */
   timeoutMs?: number;
-  /** Retries after the first attempt (network errors, timeouts, 429, 5xx). Default 2; 0 = one attempt. */
+  /** Retries after the first attempt (network errors, timeouts, 409 `conflict`, 429, 5xx). Default 2; 0 = one attempt. */
   maxRetries?: number;
   /** A `fetch` implementation. Default: the global `fetch`. */
   fetch?: typeof fetch;

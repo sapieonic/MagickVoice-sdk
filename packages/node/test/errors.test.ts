@@ -24,7 +24,7 @@ const TABLE = [
   ['permission_denied', 403, PermissionDeniedError, false],
   ['capability_disabled', 403, PermissionDeniedError, false],
   ['not_found', 404, NotFoundError, false],
-  ['conflict', 409, ConflictError, false],
+  ['conflict', 409, ConflictError, true],
   ['idempotency_key_reused', 409, ConflictError, false],
   ['validation_failed', 422, ValidationError, false],
   ['rate_limited', 429, RateLimitError, true],

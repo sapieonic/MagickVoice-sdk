@@ -1,8 +1,11 @@
 {
   "name": "code_conflict",
-  "description": "409 conflict maps to ConflictError, not retryable: one attempt even with the default retries.",
+  "description": "409 conflict maps to ConflictError and is retryable (the same key is still in flight); with max_retries 0 it is thrown after one attempt.",
   "request": {
     "method": "me"
+  },
+  "client_options": {
+    "max_retries": 0
   },
   "server": [
     {
@@ -56,7 +59,7 @@
       "class": "ConflictError",
       "code": "conflict",
       "status": 409,
-      "retryable": false,
+      "retryable": true,
       "retry_after": null,
       "request_id": "req_conflict"
     }

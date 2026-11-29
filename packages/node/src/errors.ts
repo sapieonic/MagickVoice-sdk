@@ -77,7 +77,10 @@ export class ValidationError extends APIError {}
 export class NotFoundError extends APIError {}
 /** 429 `rate_limited`; `retryAfter` carries `Retry-After`. */
 export class RateLimitError extends APIError {}
-/** 409 `conflict` (a claim still in flight) or `idempotency_key_reused`. */
+/**
+ * 409 `conflict`: a request with the same `Idempotency-Key` is still in flight (retryable: the
+ * client backs off and resends the same key), or `idempotency_key_reused` (final).
+ */
 export class ConflictError extends APIError {}
 
 /** No response: DNS, refused or reset connection, a body cut off. Retryable. */
@@ -124,7 +127,7 @@ export const ERROR_CODES: Readonly<
   permission_denied: { status: 403, errorClass: PermissionDeniedError, retryable: false },
   capability_disabled: { status: 403, errorClass: PermissionDeniedError, retryable: false },
   not_found: { status: 404, errorClass: NotFoundError, retryable: false },
-  conflict: { status: 409, errorClass: ConflictError, retryable: false },
+  conflict: { status: 409, errorClass: ConflictError, retryable: true },
   idempotency_key_reused: { status: 409, errorClass: ConflictError, retryable: false },
   validation_failed: { status: 422, errorClass: ValidationError, retryable: false },
   rate_limited: { status: 429, errorClass: RateLimitError, retryable: true },

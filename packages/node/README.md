@@ -15,7 +15,7 @@ const me = await mv.me();
 - Every method takes `{ idempotencyKey?, timeoutMs?, maxRetries?, signal? }`.
 - Errors: `MagickVoiceError` and subclasses, with `status`, `code`, `requestId`, `retryable`,
   `retryAfter`.
-- Retries on network errors, timeouts, 429 and 5xx with full-jitter backoff and `Retry-After`;
+- Retries on network errors, timeouts, 409 `conflict`, 429 and 5xx with full-jitter backoff and `Retry-After`;
   POSTs carry one `Idempotency-Key` across every retry.
 - `paginate()` / `Page` for cursor lists.
 - `@magickvoice/sdk/testing`: `FakeMagickVoice`, `startFakeServer()`, `createFakeHandler()`.

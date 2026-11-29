@@ -46,5 +46,27 @@ npm run generate        # spec/integrations-v1.yaml -> packages/node/src/generat
 npm run check:generated # fails if the generated types are stale
 ```
 
+## Releasing
+
 Releases are cut by release-please from Conventional Commit titles (`feat(node): ...`,
-`fix(node): ...`); the component for `packages/node` is `node`. Nothing is published to npm yet.
+`fix(node): ...`); the component for `packages/node` is `node` (tags `node-v<version>`). Never
+hand-edit a version, a `CHANGELOG.md` or `.release-please-manifest.json`. Nothing is published
+to npm yet: the workflow opens and updates the release pull request only.
+
+**The first release is 0.1.0.** The manifest already says `0.1.0` (the version in
+`package.json`), but no `node-v0.1.0` release exists, so release-please would treat 0.1.0 as
+released and propose 0.2.0 from the `feat` commits. `"release-as": "0.1.0"` on `packages/node`
+in `release-please-config.json` is release-please's standard way to pin the next version: the
+first release pull request is 0.1.0. **Remove `release-as` in the pull request after that
+release is merged**, or every later release pull request stays pinned to 0.1.0. (A
+`bootstrap-sha` only limits which commits go into the first changelog; it does not set the
+version, so it is not needed here.)
+
+`packages/node/package.json` is ready for publishing (`publishConfig`: `access: public`,
+`provenance: true`; `repository` is set, which npm's provenance check requires). Provenance
+needs the publish to run in GitHub Actions with `id-token: write`.
+
+> **TODO (Manas's decisions, before the first publish):** the licence (`license` is
+> `UNLICENSED` for now, which npm shows as proprietary), and the npm organisation `@magickvoice`
+> with the token or trusted publisher the workflow publishes with. Until both are settled,
+> nothing is published.

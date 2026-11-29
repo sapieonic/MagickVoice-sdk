@@ -10,6 +10,12 @@ describe('package.json', () => {
     expect(p.optionalDependencies ?? {}).toEqual({});
   });
 
+  it('publishes publicly with provenance, from a repository npm can check it against', () => {
+    const p = pkg as Record<string, unknown>;
+    expect(p.publishConfig).toEqual({ access: 'public', provenance: true });
+    expect(p.repository).toMatchObject({ type: 'git', directory: 'packages/node' });
+  });
+
   it('exports ESM, CJS and types for both entries', () => {
     for (const entry of ['.', './testing'] as const) {
       const name = entry === '.' ? 'index' : 'testing';

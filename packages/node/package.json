@@ -3,6 +3,15 @@
   "version": "0.1.0",
   "description": "Official Node.js SDK for the MagickVoice Integrations API (v1).",
   "license": "UNLICENSED",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sapieonic/magickvoice-sdk.git",
+    "directory": "packages/node"
+  },
+  "publishConfig": {
+    "access": "public",
+    "provenance": true
+  },
   "type": "module",
   "engines": {
     "node": ">=20"

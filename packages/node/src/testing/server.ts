@@ -26,7 +26,8 @@ export const FAKE_IDENTITY: Readonly<Me> = deepFreeze({
   scopes: ['messaging.send', 'messaging.read'],
   account: { id: 'acc_fake_0001', name: 'Fake account' },
   tenant: { id: 'ten_fake_0001', name: 'Fake tenant' },
-  capabilities: { integrations: true, whatsapp: true },
+  // Master's governance catalog keys (dotted), as /me reports them.
+  capabilities: { integrations: true, 'messaging.whatsapp': true, automations: true, calls: true },
 } as Me);
 
 /** How the fake records a bearer key: the 15-character prefix and the last 4 characters. */

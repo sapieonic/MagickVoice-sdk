@@ -32,7 +32,9 @@
       },
       "capabilities": {
         "integrations": true,
-        "whatsapp": true
+        "messaging.whatsapp": true,
+        "automations": true,
+        "calls": true
       }
     }
   },
@@ -60,7 +62,9 @@
       },
       "capabilities": {
         "integrations": true,
-        "whatsapp": true
+        "messaging.whatsapp": true,
+        "automations": true,
+        "calls": true
       }
     },
     "request_id": "req_ok"

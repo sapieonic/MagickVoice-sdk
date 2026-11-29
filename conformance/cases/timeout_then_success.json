@@ -33,7 +33,7 @@
         },
         "capabilities": {
           "integrations": true,
-          "whatsapp": true
+          "messaging.whatsapp": true
         }
       },
       "delay_ms": 1500
@@ -66,7 +66,7 @@
         },
         "capabilities": {
           "integrations": true,
-          "whatsapp": true
+          "messaging.whatsapp": true
         }
       }
     }
@@ -95,7 +95,7 @@
       },
       "capabilities": {
         "integrations": true,
-        "whatsapp": true
+        "messaging.whatsapp": true
       }
     },
     "request_id": "req_ok"

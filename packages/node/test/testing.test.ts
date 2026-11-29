@@ -49,6 +49,17 @@ describe('startFakeServer', () => {
     }
   });
 
+  it("FAKE_IDENTITY's capabilities are Master's governance catalog keys", () => {
+    expect(FAKE_IDENTITY.capabilities).toEqual({
+      integrations: true,
+      'messaging.whatsapp': true,
+      automations: true,
+      calls: true,
+    });
+    // The draft's bare `whatsapp` is not a catalog key.
+    expect(Object.keys(FAKE_IDENTITY.capabilities)).not.toContain('whatsapp');
+  });
+
   it('serves a configured identity, fixed or per key', async () => {
     const identity = { ...FAKE_IDENTITY, capabilities: { integrations: false } };
     const server = await startFakeServer({ identity });

@@ -46,7 +46,7 @@
         },
         "capabilities": {
           "integrations": true,
-          "whatsapp": true
+          "messaging.whatsapp": true
         }
       }
     }

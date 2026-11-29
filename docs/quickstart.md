@@ -21,9 +21,12 @@ const mv = new MagickVoice(process.env.MAGICKVOICE_API_KEY);
 
 const me = await mv.me();
 console.log(me.integration.name, me.account.name, me.scopes);
-console.log(me.capabilities.whatsapp); // the account's effective capabilities
-console.log(me.requestId);             // X-Request-Id, for support
+console.log(me.capabilities['messaging.whatsapp']); // effective capabilities, by catalog key
+console.log(me.requestId);                          // X-Request-Id, for support
 ```
+
+`capabilities` is keyed by MagickVoice's capability catalog keys, which are dotted: for example
+`integrations`, `messaging.whatsapp`, `automations`, `calls`.
 
 `new MagickVoice()` with no argument reads `MAGICKVOICE_API_KEY`.
 

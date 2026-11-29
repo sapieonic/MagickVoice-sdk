@@ -133,8 +133,10 @@ Safety limits (the fake may run inside a shared e2e simulator):
 Both fakes keep their connections, templates, messages and credits in a `FakeMessaging`
 (`fake.messaging`, `server.messaging`; `createFakeHandler(...).messaging`). Options, on
 `new FakeMagickVoice({ messaging })`, `startFakeServer({ messaging })` or `new FakeMessaging()`:
-`connections`, `templates`, `messages` (replace the defaults), `credits` (sends left before 402;
-default `null`, unlimited) and `now` (the clock, also a top-level option of both fakes).
+`connections`, `templates`, `messages` (replace the defaults) and `credits` (sends left before
+402; default `null`, unlimited). The clock is the fake's own `now` (a top-level option of both
+fakes, one clock for timestamps and the 24 h window); only `new FakeMessaging({ now })` takes
+it directly.
 `reset()` returns to that start and restarts the ids, so a test run repeats exactly.
 
 The defaults (deeply frozen; ids are UUIDs, as `connection_id` must be):
@@ -235,8 +237,8 @@ Scripting what the messaging service would answer to a send, as the API reports 
 
 ### The 24 h window, and after it
 
-The idempotency store keeps an answer for `idempotencyTtlMs` (24 h) by the fake's clock (`now`,
-on both fakes), so a test moves past it by moving the clock. After it, the key is free again,
+The idempotency store keeps an answer for 24 hours (the fake server's `idempotencyTtlMs`) by the
+fake's clock (`now`, on both fakes; `FakeMagickVoice` always uses 24 hours), so a test moves past it by moving the clock. After it, the key is free again,
 but a send stays bound to its message, as at the API (the messaging service de-duplicates on a
 key derived from the API key, the `Idempotency-Key` and the request, which never expires):
 

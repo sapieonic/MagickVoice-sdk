@@ -117,7 +117,9 @@ Messaging: a send's key bound to its message after the 24 h window (its checks s
 first: an inactive connection is 422; then the same body replayed at no
 cost, another body sent anew); the messaging service's 409 as 422 `connection_inactive`, not
 retried; the fake's scripted `rate_limited` (`error_code`) with `Retry-After: 30` on a send and
-none on a list.
+none on a list. These two pin Master's behaviour (its 429 on a send always carries
+`Retry-After`, 30 when the messaging service gave none), not a Node detail: every SDK's fake,
+or port of it, must answer the same.
 
 Messaging (`connections_*`, `templates_*`, `messages_*`): list paging with the cursor and
 filters sent, gets, 404 on each get and on a send's connection, 401 and 403 on a list, 429 with

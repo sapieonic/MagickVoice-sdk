@@ -17,7 +17,8 @@
       "status": 422,
       "retryable": false,
       "details": {
-        "reason": "text_not_supported"
+        "reason": "text_not_supported",
+        "field": "text"
       }
     }
   },

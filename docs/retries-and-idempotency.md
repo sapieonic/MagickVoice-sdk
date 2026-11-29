@@ -60,6 +60,9 @@ Server rules (24 hours per API key):
   same `idempotencyKey`, never a new one, or the request may run twice.
 - Answers that mean "this did not happen" are not stored: 402, 409, 429 and every 5xx. A retry
   with the same key runs the request afresh (after a 402, once credits are topped up). Every
-  other answer, a 4xx included, is stored and replayed.
+  other answer the request reached (a 404, a 403 `capability_disabled`, a 422) is stored and
+  replayed. Checks the API makes before it takes the key are not: for `messages.send`, the
+  scope (403 `permission_denied`) and the body shape (400 `invalid_request`), so fixing the body
+  and resending with the same key sends.
 
 GET requests carry no key unless you pass one.

@@ -60,7 +60,7 @@ describe('connections', () => {
     expect(ids).toEqual([INACTIVE, PERSONAL, BUSINESS]);
     expect(server.requests.map((r) => [r.path, r.query])).toEqual([
       ['/integrations/v1/connections', { limit: '2' }],
-      ['/integrations/v1/connections', { limit: '2', cursor: 'cur_2' }],
+      ['/integrations/v1/connections', { limit: '2', cursor: expect.stringMatching(/^[A-Za-z0-9_-]+$/) }],
     ]);
     const business = [];
     for await (const c of mv.connections.list({ channel: 'whatsapp' })) business.push(c.channel);
@@ -220,27 +220,28 @@ describe('messages.send', () => {
   describe('422 validation_failed: each details.reason', () => {
     const cases: [string, SendMessageParams, Record<string, unknown>][] = [
       ['connection_inactive', { ...reminder, connection_id: INACTIVE }, { reason: 'connection_inactive' }],
-      ['text_not_supported', { connection_id: BUSINESS, to: '+919876543210', text: 'Hi' }, { reason: 'text_not_supported' }],
-      ['template_not_supported', { ...reminder, connection_id: PERSONAL }, { reason: 'template_not_supported' }],
-      ['template_not_found', { ...reminder, template: { name: 'nope', language: 'en' } }, { reason: 'template_not_found' }],
-      ['template_not_found (language)', { ...reminder, template: { ...reminder.template!, language: 'hi' } }, { reason: 'template_not_found' }],
-      ['template_not_approved', { ...reminder, template: { name: 'festive_offer', language: 'en', variables: { 1: 'x' } } }, { reason: 'template_not_approved' }],
+      ['text_not_supported', { connection_id: BUSINESS, to: '+919876543210', text: 'Hi' }, { reason: 'text_not_supported', field: 'text' }],
+      ['template_not_supported', { ...reminder, connection_id: PERSONAL }, { reason: 'template_not_supported', field: 'template' }],
+      ['template_not_found', { ...reminder, template: { name: 'nope', language: 'en' } }, { reason: 'template_not_found', field: 'template' }],
+      ['template_not_found (language)', { ...reminder, template: { ...reminder.template!, language: 'hi' } }, { reason: 'template_not_found', field: 'template' }],
+      ['template_not_approved', { ...reminder, template: { name: 'festive_offer', language: 'en', variables: { 1: 'x' } } }, { reason: 'template_not_approved', field: 'template' }],
       [
         'missing_variables',
         { ...reminder, template: { name: 'payment_reminder', language: 'en', variables: { customer_name: 'secret-value' } } },
-        { reason: 'missing_variables', variables: ['amount', 'button.0.1'] },
+        { reason: 'missing_variables', field: 'template.variables', variables: ['amount', 'button.0.1'] },
       ],
       [
         'unknown_variables',
         { ...reminder, template: { name: 'welcome', language: 'en', variables: { zeta: 'secret-value', alpha: 'x' } } },
-        { reason: 'unknown_variables', variables: ['alpha', 'zeta'] },
+        { reason: 'unknown_variables', field: 'template.variables', variables: ['alpha', 'zeta'] },
       ],
-      ['components_required', { ...reminder, template: { name: 'order_update', language: 'en', variables: { 1: 'x' } } }, { reason: 'components_required' }],
+      ['components_required', { ...reminder, template: { name: 'order_update', language: 'en', variables: { 1: 'x' } } }, { reason: 'components_required', field: 'template.components' }],
     ];
     it.each(cases)('%s', async (_name, body, details) => {
       const err = await caught<ValidationError>(mv.messages.send(body));
       expect(err).toBeInstanceOf(ValidationError);
-      expect(err).toMatchObject({ code: 'validation_failed', status: 422, retryable: false, details });
+      expect(err).toMatchObject({ code: 'validation_failed', status: 422, retryable: false });
+      expect(err.details).toEqual(details);
       expect(JSON.stringify(err.details)).not.toContain('secret-value');
       expect(SEND_MESSAGE_VALIDATION_REASONS).toContain(err.details!.reason);
       expect(server.requests).toHaveLength(1);
@@ -286,18 +287,23 @@ describe('messages.send', () => {
   });
 
   describe('400 invalid_request: the request schema, checked before the Idempotency-Key', () => {
-    const bad: [string, unknown][] = [
-      ['neither template nor text', { connection_id: BUSINESS, to: '+919876543210' }],
-      ['both template and text', { ...reminder, text: 'Hi' }],
-      ['both variables and components', { ...reminder, template: { ...reminder.template!, components: [] } }],
-      ['to not E.164', { ...reminder, to: '9876543210' }],
-      ['connection_id not a UUID', { ...reminder, connection_id: 'conn_1' }],
-      ['an unknown field', { ...reminder, priority: 'high' }],
-      ['an empty text', { connection_id: PERSONAL, to: '+919876543210', text: '' }],
+    const bad: [string, unknown, string[]][] = [
+      ['neither template nor text', { connection_id: BUSINESS, to: '+919876543210' }, ['template']],
+      ['both template and text', { ...reminder, text: 'Hi' }, ['template']],
+      ['both variables and components', { ...reminder, template: { ...reminder.template!, components: [] } }, ['template.components']],
+      ['to not E.164', { ...reminder, to: '9876543210' }, ['to']],
+      ['connection_id not a UUID', { ...reminder, connection_id: 'conn_1' }, ['connection_id']],
+      ['an unknown field', { ...reminder, priority: 'high' }, ['(body)']],
+      ['an empty text', { connection_id: PERSONAL, to: '+919876543210', text: '' }, ['text']],
+      ['bad fields stop the cross-field rule', { connection_id: 'x', to: '98765', text: 'secret-value' }, ['connection_id', 'to']],
+      ['a bad template name and variable', { ...reminder, template: { name: '', language: 'en', variables: { a: 1 } } }, ['template.name', 'template.variables.a']],
+      ['a bad component', { ...reminder, template: { name: 'order_update', language: 'en', components: [{ type: 'footer', parameters: [] }] } }, ['template.components.0.type']],
     ];
-    it.each(bad)('%s', async (_name, body) => {
+    it.each(bad)('%s', async (_name, body, fields) => {
       const err = await caught<ValidationError>(mv.messages.send(body as SendMessageParams, { idempotencyKey: 'k-400' }));
       expect(err).toMatchObject({ code: 'invalid_request', status: 400, retryable: false });
+      expect(err.details).toEqual({ fields });
+      expect(JSON.stringify(err.details)).not.toContain('secret-value');
       // Not claimed: the same key with a good body is a fresh send, not idempotency_key_reused.
       await expect(mv.messages.send(reminder, { idempotencyKey: 'k-400' })).resolves.toMatchObject({ status: 'queued' });
     });
@@ -307,6 +313,74 @@ describe('messages.send', () => {
       await expect(mv.messages.send({ ...reminder, to: 'x' })).rejects.toMatchObject({ code: 'invalid_request' });
       await expect(mv.messages.send(reminder, { maxRetries: 0 })).rejects.toMatchObject({ code: 'internal_error' });
     });
+  });
+
+  it('credits are checked last: a 404, 403 or 422 comes before the 402', async () => {
+    server.messaging.setCredits(0);
+    await expect(mv.messages.send({ ...reminder, connection_id: '00000000-0000-4000-8000-000000000000' })).rejects.toMatchObject({ code: 'not_found' });
+    await expect(mv.messages.send({ ...reminder, connection_id: INACTIVE })).rejects.toMatchObject({ details: { reason: 'connection_inactive' } });
+    await expect(mv.messages.send({ ...reminder, template: { name: 'nope', language: 'en' } })).rejects.toMatchObject({ details: { reason: 'template_not_found' } });
+    server.setIdentity({ ...structuredClone(FAKE_IDENTITY), capabilities: { messaging: false } });
+    await expect(mv.messages.send(reminder)).rejects.toMatchObject({ code: 'capability_disabled' });
+    server.setIdentity(structuredClone(FAKE_IDENTITY));
+    await expect(mv.messages.send(reminder)).rejects.toMatchObject({ code: 'insufficient_credits' });
+  });
+
+  it('403 capability_disabled after the connection, before the 422s, naming the capability', async () => {
+    for (const [capabilities, connection, capability] of [
+      [{ messaging: false }, BUSINESS, 'messaging'],
+      [{ 'messaging.whatsapp': false }, INACTIVE, 'messaging.whatsapp'],
+      [{ 'messaging.whatsapp_personal': false }, PERSONAL, 'messaging.whatsapp_personal'],
+    ] as const) {
+      server.setIdentity({ ...structuredClone(FAKE_IDENTITY), capabilities: { ...capabilities } });
+      const err = await caught<PermissionDeniedError>(mv.messages.send({ ...reminder, connection_id: connection }));
+      expect(err).toBeInstanceOf(PermissionDeniedError);
+      expect(err).toMatchObject({ code: 'capability_disabled', status: 403, retryable: false, details: { capability } });
+    }
+    // Only an explicit false turns one off; the 404 still comes first.
+    server.setIdentity({ ...structuredClone(FAKE_IDENTITY), capabilities: { messaging: false } });
+    await expect(mv.messages.send({ ...reminder, connection_id: '00000000-0000-4000-8000-000000000000' })).rejects.toMatchObject({ code: 'not_found' });
+    server.setIdentity({ ...structuredClone(FAKE_IDENTITY), capabilities: {} });
+    await expect(mv.messages.send(reminder)).resolves.toMatchObject({ status: 'queued' });
+  });
+
+  it('404, 403 capability_disabled and 422 are stored under the key and replayed; 400 and 403 scope are not', async () => {
+    const missing = { ...reminder, connection_id: '00000000-0000-4000-8000-000000000000' };
+    await expect(mv.messages.send(missing, { idempotencyKey: 'k-404' })).rejects.toMatchObject({ code: 'not_found' });
+    server.messaging.addConnection({ id: missing.connection_id });
+    await expect(mv.messages.send(missing, { idempotencyKey: 'k-404' })).rejects.toMatchObject({ code: 'not_found' });
+    await expect(mv.messages.send(reminder, { idempotencyKey: 'k-404' })).rejects.toMatchObject({ code: 'idempotency_key_reused' });
+
+    server.setIdentity({ ...structuredClone(FAKE_IDENTITY), capabilities: { messaging: false } });
+    await expect(mv.messages.send(reminder, { idempotencyKey: 'k-cap' })).rejects.toMatchObject({ code: 'capability_disabled' });
+    server.setIdentity(structuredClone(FAKE_IDENTITY));
+    await expect(mv.messages.send(reminder, { idempotencyKey: 'k-cap' })).rejects.toMatchObject({ code: 'capability_disabled' });
+
+    server.setIdentity({ ...structuredClone(FAKE_IDENTITY), scopes: ['messaging.read'] });
+    await expect(mv.messages.send(reminder, { idempotencyKey: 'k-scope' })).rejects.toMatchObject({
+      code: 'permission_denied',
+      details: { required_scope: 'messaging.send' },
+    });
+    server.setIdentity(structuredClone(FAKE_IDENTITY));
+    await expect(mv.messages.send({ ...reminder, to: 'bad' }, { idempotencyKey: 'k-scope' })).rejects.toMatchObject({ code: 'invalid_request' });
+    const ok = await mv.messages.send(reminder, { idempotencyKey: 'k-scope' });
+    expect(ok.idempotentReplayed).toBe(false);
+  });
+
+  it('a POST without an Idempotency-Key: the body is checked first, then the missing key is 400', async () => {
+    const post = (body: unknown) =>
+      fetch(`${server.url}/integrations/v1/messages`, {
+        method: 'POST',
+        headers: { authorization: `Bearer ${FAKE_API_KEY}`, 'content-type': 'application/json' },
+        body: JSON.stringify(body),
+      }).then(async (r) => ({ status: r.status, body: (await r.json()) as { error: { message: string; details?: unknown } } }));
+    const badBody = await post({ ...reminder, to: 'x' });
+    expect(badBody.status).toBe(400);
+    expect(badBody.body.error.details).toEqual({ fields: ['to'] });
+    const noKey = await post(reminder);
+    expect(noKey.status).toBe(400);
+    expect(noKey.body.error.message).toBe('The Idempotency-Key header is required on every POST.');
+    expect(server.messaging.messages).toHaveLength(0);
   });
 
   it('402 insufficient_credits is not stored: the same key sends once credits are topped up', async () => {
@@ -331,6 +405,7 @@ describe('messages.send', () => {
     const err = await caught<PermissionDeniedError>(mv.messages.send(reminder));
     expect(err).toBeInstanceOf(PermissionDeniedError);
     expect(err.code).toBe('permission_denied');
+    expect(err.details).toEqual({ required_scope: 'messaging.send' });
     await expect(mv.messages.list()).resolves.toBeInstanceOf(Page);
     server.setIdentity({ ...structuredClone(FAKE_IDENTITY), scopes: ['messaging.send'] });
     await expect(mv.connections.get(BUSINESS)).rejects.toMatchObject({ code: 'permission_denied' });

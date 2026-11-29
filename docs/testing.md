@@ -27,7 +27,8 @@ expect(fake.calls).toEqual([{ method: 'me', options: undefined }]);
 - `new FakeMagickVoice({ apiKey })` checks the key with the real rules.
 
 Messaging answers from `fake.messaging`, a `FakeMessaging` (below), under the API's rules: the
-scopes of `identity`, the 400 body checks, 404, 402 and the 422 reasons, and idempotency (the
+scopes and capabilities of `identity`, the 400 body checks, 404, 402 and the 422 reasons (in the
+API's order, below), and idempotency (the
 same key and body again resolves to the first answer with `idempotentReplayed: true`; the same
 key with another body is `ConflictError` `idempotency_key_reused`):
 
@@ -157,14 +158,23 @@ Scripting:
 - Reading: `connections`, `templates`, `messages` (in the order created), `getMessage(id)`,
   `lastMessage()`, `credits`. Every read is a copy.
 
-A send is checked in the API's order: the key's scope; the body (400 `invalid_request`: a JSON
-object with only `connection_id`, `to`, `template`, `text`; a UUID `connection_id`; E.164 `to`;
-exactly one of `template` or `text`; not both `variables` and `components`), all before the
-`Idempotency-Key`, so a 400 is never stored; then the key's rules; then credits (402), the
-connection (404, then 422 `connection_inactive`), the channel (422 `text_not_supported`,
-`template_not_supported`), the template by name and language (422 `template_not_found`,
-`template_not_approved`) and, with `variables`, the parameters (422 `components_required`,
-`missing_variables`, `unknown_variables`, with `details.variables` naming keys, never values).
+A send is checked in the API's order (the spec's `sendMessage` description): the key's scope (403 `permission_denied`, `details.required_scope`); the body (400
+`invalid_request` with `details.fields`, the failing field paths as the API's schema reports
+them, `(body)` for the body itself or an unknown field, never the values: a JSON object with only
+`connection_id`, `to`, `template`, `text`; a UUID `connection_id`; E.164 `to`; exactly one of
+`template` or `text`; not both `variables` and `components`). Neither of these takes the
+`Idempotency-Key`, so neither is stored. Then the key's rules (missing: 400; a stored replay;
+409 `idempotency_key_reused` / `conflict`); then the connection (404 `not_found`); the
+capabilities `messaging` and the channel's (`messaging.whatsapp`, `messaging.whatsapp_personal`)
+from the identity's `capabilities`, where only an explicit `false` turns one off (403
+`capability_disabled`, `details.capability`); 422 `connection_inactive`; the channel (422
+`text_not_supported`, `details.field` `text`; `template_not_supported`, `template`); the
+template by name and language (422 `template_not_found`, `template_not_approved`, `template`);
+with `variables`, the parameters (422 `components_required`, `template.components`;
+`missing_variables`, `unknown_variables`, `template.variables`, with `details.variables`
+naming keys, never values); and **credits last** (402). Every answer after the claim (404, 403
+`capability_disabled`, 422, 201) is stored and replayed under its key, except 402, which
+releases it.
 `components` are checked for shape only. An accepted send is 201 with a `queued` message.
 `rejected_by_provider` is never produced by the fake on its own: script it.
 
@@ -177,7 +187,10 @@ connection (404, then 422 `connection_inactive`), the channel (422 `text_not_sup
 - `POST /integrations/v1/messages` (201), `GET /integrations/v1/messages` (`connection_id`,
   `status`, `to`), `GET /integrations/v1/messages/{id}`.
 
-Lists take `cursor` and `limit` (1 to 100, default 25), answer newest first, and refuse an
+Lists take `cursor` and `limit` (1 to 100; blank is the default 25, and `1.0` reads as 1, as
+the API coerces it), answer newest first by (`created_at`, `id`), and page by keyset as the API
+does: the cursor (opaque; base64url JSON of the last served row's key) means "after this row",
+so a message sent between pages is neither repeated nor skipped. They refuse an
 unknown query parameter or a bad value with 400. Reads need `messaging.read` and sends
 `messaging.send` in the identity's `scopes` (else 403 `permission_denied`). An unknown id is 404.
 

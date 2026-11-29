@@ -195,41 +195,98 @@ function refuse(status: number, code: ErrorCode, message: string, details?: Reco
   return { ok: false, status, code, message, ...(details ? { details } : {}) };
 }
 
-function invalid(message: string): FakeRefusal {
-  return refuse(400, 'invalid_request', message);
+/** Master's 400 for a request that fails its schema: the failing field paths, never the values. */
+function invalidFields(fields: string[], message = 'The request is not valid.'): FakeRefusal {
+  return refuse(400, 'invalid_request', message, { fields: [...new Set(fields)] });
 }
 
-function unprocessable(reason: SendMessageValidationReason, message: string, variables?: string[]): FakeRefusal {
-  return refuse(422, 'validation_failed', message, { reason, ...(variables ? { variables } : {}) });
+/** Master's fixed copy for each 422 reason (`messaging.routes.ts`). */
+const VALIDATION_MESSAGES: Record<SendMessageValidationReason, string> = {
+  template_not_found: 'No approved template with this name and language exists for this account.',
+  template_not_approved: 'This template is not approved, so it cannot be sent.',
+  missing_variables: 'Some template variables are missing.',
+  unknown_variables: 'Some variables are not used by this template.',
+  components_required: 'This template has media or location parameters: send it with template.components.',
+  template_not_supported: 'This connection sends free text only, not templates.',
+  text_not_supported: 'This connection sends approved templates only, not free text.',
+  connection_inactive: 'This connection cannot send right now.',
+  rejected_by_provider: 'The message was refused by the messaging service.',
+};
+
+function unprocessable(reason: SendMessageValidationReason, extra: Record<string, unknown> = {}): FakeRefusal {
+  return refuse(422, 'validation_failed', VALIDATION_MESSAGES[reason], { reason, ...extra });
 }
+
+/** The capability each channel needs on top of `messaging` (Master's `PROVIDER_CAPABILITY`). */
+const CHANNEL_CAPABILITY: Record<string, string> = {
+  whatsapp: 'messaging.whatsapp',
+  whatsapp_personal: 'messaging.whatsapp_personal',
+};
 
 function uuidFor(prefix: string, n: number): string {
   return `${prefix}-0000-4000-8000-${String(n).padStart(12, '0')}`;
 }
 
-/** Why a raw `template.components` entry is not the API's shape, or undefined. */
-function componentProblem(component: unknown): string | undefined {
-  if (!isObject(component)) return 'each template.components entry must be an object';
-  const extra = onlyKeys(component, ['type', 'sub_type', 'index', 'parameters']);
-  if (extra !== undefined) return `unknown field template.components[].${extra}`;
-  if (!['header', 'body', 'button'].includes(component.type as string)) return 'template.components[].type must be header, body or button';
-  if (component.sub_type !== undefined && !isString(component.sub_type, 0, 32)) return 'template.components[].sub_type must be a string of at most 32';
-  if (component.index !== undefined && !(Number.isInteger(component.index) && (component.index as number) >= 0 && (component.index as number) <= 9)) {
-    return 'template.components[].index must be 0 to 9';
+/** Master's opaque keyset cursor: base64url JSON `{ v: 1, k: [created_at, id] }`. */
+function encodeCursor(key: [string, string]): string {
+  return Buffer.from(JSON.stringify({ v: 1, k: key }), 'utf8').toString('base64url');
+}
+
+function decodeCursor(cursor: string): [string, string] | null {
+  if (!/^[A-Za-z0-9_-]+$/.test(cursor)) return null;
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
+  } catch {
+    return null;
   }
-  if (!Array.isArray(component.parameters) || component.parameters.length > 20) return 'template.components[].parameters must be an array of at most 20';
-  for (const p of component.parameters) {
-    if (!isObject(p)) return 'each component parameter must be an object';
-    const extraParam = onlyKeys(p, ['type', 'text', 'parameter_name', 'image', 'video', 'document', 'currency', 'date_time', 'location']);
-    if (extraParam !== undefined) return `unknown field in a component parameter: ${extraParam}`;
-    if (!PARAMETER_TYPES.includes(p.type as string)) return 'a component parameter type must be one of ' + PARAMETER_TYPES.join(', ');
-    if (p.text !== undefined && !isString(p.text, 0, 1024)) return 'a component parameter text must be a string of at most 1024';
-    if (p.parameter_name !== undefined && !isString(p.parameter_name, 0, 255)) return 'parameter_name must be a string of at most 255';
-    for (const media of ['image', 'video', 'document', 'currency', 'date_time', 'location']) {
-      if (p[media] !== undefined && !isObject(p[media])) return `a component parameter's ${media} must be an object`;
+  if (!isObject(parsed) || parsed.v !== 1 || !Array.isArray(parsed.k) || parsed.k.length !== 2) return null;
+  const [at, id] = parsed.k as unknown[];
+  return typeof at === 'string' && typeof id === 'string' ? [at, id] : null;
+}
+
+/** The failing field paths of a raw `template.components`, as Zod reports them. */
+function componentFields(components: unknown): string[] {
+  const base = 'template.components';
+  if (!Array.isArray(components) || components.length > 12) return [base];
+  const fields: string[] = [];
+  components.forEach((component, i) => {
+    const at = `${base}.${i}`;
+    if (!isObject(component)) return void fields.push(at);
+    if (!['header', 'body', 'button'].includes(component.type as string)) fields.push(`${at}.type`);
+    if (component.sub_type !== undefined && !isString(component.sub_type, 0, 32)) fields.push(`${at}.sub_type`);
+    const index = component.index;
+    if (index !== undefined && !(Number.isInteger(index) && (index as number) >= 0 && (index as number) <= 9)) fields.push(`${at}.index`);
+    if (!Array.isArray(component.parameters) || component.parameters.length > 20) fields.push(`${at}.parameters`);
+    else {
+      component.parameters.forEach((p, j) => {
+        const pat = `${at}.parameters.${j}`;
+        if (!isObject(p)) return void fields.push(pat);
+        if (!PARAMETER_TYPES.includes(p.type as string)) fields.push(`${pat}.type`);
+        if (p.text !== undefined && !isString(p.text, 0, 1024)) fields.push(`${pat}.text`);
+        if (p.parameter_name !== undefined && !isString(p.parameter_name, 0, 255)) fields.push(`${pat}.parameter_name`);
+        for (const media of ['image', 'video', 'document', 'currency', 'date_time', 'location']) {
+          if (p[media] !== undefined && !isObject(p[media])) fields.push(`${pat}.${media}`);
+        }
+        if (onlyKeys(p, ['type', 'text', 'parameter_name', 'image', 'video', 'document', 'currency', 'date_time', 'location']) !== undefined) fields.push(pat);
+      });
     }
-  }
-  return undefined;
+    if (onlyKeys(component, ['type', 'sub_type', 'index', 'parameters']) !== undefined) fields.push(at);
+  });
+  return fields;
+}
+
+/** A positive whole number, as Master's `blankAsUnset(z.coerce.number().int().min(1).max(100).default(25))` reads it. */
+function parseLimit(raw: string | undefined): number | null {
+  if (raw === undefined || raw.trim() === '') return 25;
+  const n = Number(raw);
+  return Number.isInteger(n) && n >= 1 && n <= 100 ? n : null;
+}
+
+/** Options of `FakeMessaging.send`: what the identity says about the account. */
+export interface FakeSendContext {
+  /** The identity's capabilities: only an explicit `false` turns one off, as the API's kill switch reads it. */
+  capabilities?: Record<string, boolean>;
 }
 
 /**
@@ -434,12 +491,8 @@ export class FakeMessaging {
 
   /** `GET /connections` with the query as strings (`cursor`, `limit`, `channel`). */
   listConnections(query: Record<string, string>): FakeOutcome<ListResponse<Connection>> {
-    const extra = onlyKeys(query, ['cursor', 'limit', 'channel']);
-    if (extra !== undefined) return invalid(`Unknown query parameter ${extra}.`);
-    if (query.channel !== undefined && !CHANNELS.includes(query.channel)) return invalid('channel must be whatsapp or whatsapp_personal.');
-    return this.#page(
-      this.#connections.filter((c) => query.channel === undefined || c.channel === query.channel),
-      query,
+    return this.#list(query, { channel: (v) => CHANNELS.includes(v) }, this.#connections, (c, f) =>
+      f.channel === undefined || c.channel === f.channel,
     );
   }
 
@@ -450,15 +503,11 @@ export class FakeMessaging {
 
   /** `GET /templates` (`cursor`, `limit`, `language`, `status`). */
   listTemplates(query: Record<string, string>): FakeOutcome<ListResponse<Template>> {
-    const extra = onlyKeys(query, ['cursor', 'limit', 'language', 'status']);
-    if (extra !== undefined) return invalid(`Unknown query parameter ${extra}.`);
-    if (query.language !== undefined && !isString(query.language, 1, 10)) return invalid('language must be 1 to 10 characters.');
-    if (query.status !== undefined && !TEMPLATE_STATUSES.includes(query.status)) return invalid('Unknown template status.');
-    return this.#page(
-      this.#templates.filter(
-        (t) => (query.language === undefined || t.language === query.language) && (query.status === undefined || t.status === query.status),
-      ),
+    return this.#list(
       query,
+      { language: (v) => isString(v, 1, 10), status: (v) => TEMPLATE_STATUSES.includes(v) },
+      this.#templates,
+      (t, f) => (f.language === undefined || t.language === f.language) && (f.status === undefined || t.status === f.status),
     );
   }
 
@@ -469,19 +518,18 @@ export class FakeMessaging {
 
   /** `GET /messages` (`cursor`, `limit`, `connection_id`, `status`, `to`). */
   listMessages(query: Record<string, string>): FakeOutcome<ListResponse<Message>> {
-    const extra = onlyKeys(query, ['cursor', 'limit', 'connection_id', 'status', 'to']);
-    if (extra !== undefined) return invalid(`Unknown query parameter ${extra}.`);
-    if (query.connection_id !== undefined && !UUID.test(query.connection_id)) return invalid('connection_id must be a UUID.');
-    if (query.status !== undefined && !(MESSAGE_STATUSES as readonly string[]).includes(query.status)) return invalid('Unknown message status.');
-    if (query.to !== undefined && !E164.test(query.to)) return invalid('to must be E.164, e.g. +919876543210');
-    return this.#page(
-      this.#messages.filter(
-        (m) =>
-          (query.connection_id === undefined || m.connection_id === query.connection_id) &&
-          (query.status === undefined || m.status === query.status) &&
-          (query.to === undefined || m.to === query.to),
-      ),
+    return this.#list(
       query,
+      {
+        connection_id: (v) => UUID.test(v),
+        status: (v) => (MESSAGE_STATUSES as readonly string[]).includes(v),
+        to: (v) => E164.test(v),
+      },
+      this.#messages,
+      (m, f) =>
+        (f.connection_id === undefined || m.connection_id === f.connection_id) &&
+        (f.status === undefined || m.status === f.status) &&
+        (f.to === undefined || m.to === f.to),
     );
   }
 
@@ -492,52 +540,53 @@ export class FakeMessaging {
   }
 
   /**
-   * The request schema's checks on a send body, which the API makes before the `Idempotency-Key`
-   * (a 400 is neither claimed nor stored): the shape, E.164, a UUID `connection_id`, exactly one
-   * of `template` or `text`, and not both `variables` and `components`. Null when it passes.
+   * The request schema's checks on a send body, which the API makes (with the scope) before the
+   * `Idempotency-Key`, so a 400 is neither claimed nor stored: the shape, E.164, a UUID
+   * `connection_id`, exactly one of `template` or `text`, and not both `variables` and
+   * `components`. A refusal is Master's: 400 `invalid_request` with `details.fields`, the failing
+   * field paths as Zod reports them (`(body)` for the body itself or an unknown field), never the
+   * values. Null when it passes.
    */
   validateSendBody(body: unknown): FakeRefusal | null {
-    if (!isObject(body)) return invalid('The body must be a JSON object.');
-    const extra = onlyKeys(body, ['connection_id', 'to', 'template', 'text']);
-    if (extra !== undefined) return invalid(`Unknown field ${extra}.`);
-    if (typeof body.connection_id !== 'string' || !UUID.test(body.connection_id)) return invalid('connection_id must be a UUID.');
-    if (typeof body.to !== 'string' || !E164.test(body.to)) return invalid('to must be E.164, e.g. +919876543210');
-    if ((body.template === undefined) === (body.text === undefined)) return invalid('Send exactly one of template or text.');
-    if (body.text !== undefined && !isString(body.text, 1, 4096)) return invalid('text must be 1 to 4096 characters.');
-    if (body.template !== undefined) {
-      const t = body.template;
-      if (!isObject(t)) return invalid('template must be an object.');
-      const extraT = onlyKeys(t, ['name', 'language', 'variables', 'components']);
-      if (extraT !== undefined) return invalid(`Unknown field template.${extraT}.`);
-      if (!isString(t.name, 1, 255)) return invalid('template.name must be 1 to 255 characters.');
-      if (!isString(t.language, 1, 10)) return invalid('template.language must be 1 to 10 characters.');
-      if (t.variables !== undefined) {
-        if (!isObject(t.variables) || !Object.values(t.variables).every((v) => isString(v, 0, 1024))) {
-          return invalid('template.variables must map names to strings of at most 1024 characters.');
+    if (!isObject(body)) return invalidFields(['(body)']);
+    const fields: string[] = [];
+    if (typeof body.connection_id !== 'string' || !UUID.test(body.connection_id)) fields.push('connection_id');
+    if (typeof body.to !== 'string' || !E164.test(body.to)) fields.push('to');
+    const t = body.template;
+    if (t !== undefined) {
+      if (!isObject(t)) fields.push('template');
+      else {
+        if (!isString(t.name, 1, 255)) fields.push('template.name');
+        if (!isString(t.language, 1, 10)) fields.push('template.language');
+        if (t.variables !== undefined) {
+          if (!isObject(t.variables)) fields.push('template.variables');
+          else for (const [k, v] of Object.entries(t.variables)) if (!isString(v, 0, 1024)) fields.push(`template.variables.${k}`);
         }
-      }
-      if (t.components !== undefined) {
-        if (!Array.isArray(t.components) || t.components.length > 12) return invalid('template.components must be an array of at most 12.');
-        for (const c of t.components) {
-          const problem = componentProblem(c);
-          if (problem !== undefined) return invalid(`${problem}.`);
-        }
-      }
-      if (t.variables !== undefined && t.components !== undefined) {
-        return invalid('Send template.variables or template.components, not both.');
+        if (t.components !== undefined) fields.push(...componentFields(t.components));
+        if (onlyKeys(t, ['name', 'language', 'variables', 'components']) !== undefined) fields.push('template');
       }
     }
-    return null;
+    if (body.text !== undefined && !isString(body.text, 1, 4096)) fields.push('text');
+    // An unknown field does not stop the cross-field rules below; a bad field does (Zod's order).
+    const unknown = onlyKeys(body, ['connection_id', 'to', 'template', 'text']) !== undefined;
+    if (unknown) fields.push('(body)');
+    if (fields.length > 0 && !(unknown && fields.length === 1)) return invalidFields(fields);
+    if ((body.template === undefined) === (body.text === undefined)) fields.push('template');
+    if (isObject(t) && t.variables !== undefined && t.components !== undefined) fields.push('template.components');
+    return fields.length > 0 ? invalidFields(fields) : null;
   }
 
   /**
-   * `POST /messages` for a body that passed `validateSendBody`, in the API's order: credits (402),
-   * the connection (404, then 422 `connection_inactive`), the channel (422 `text_not_supported` /
-   * `template_not_supported`), the template (422 `template_not_found`, `template_not_approved`),
-   * its variables (422 `components_required`, `missing_variables`, `unknown_variables`, with
-   * `details.variables` naming the keys, never their values). Accepted: a `queued` message.
+   * `POST /messages` for a body that passed `validateSendBody`, in Master's order: the connection
+   * (404), the capabilities `messaging` and the channel's (`messaging.whatsapp`,
+   * `messaging.whatsapp_personal`; 403 `capability_disabled` with `details.capability`, read
+   * from `context.capabilities`), then 422: `connection_inactive`, the channel
+   * (`text_not_supported` / `template_not_supported`), the template by name and language
+   * (`template_not_found`, `template_not_approved`), its variables (`components_required`,
+   * `missing_variables`, `unknown_variables`, with `details.variables` naming keys, never values),
+   * each with `details.field`; and only then credits (402). Accepted: a `queued` message.
    */
-  send(body: unknown): FakeOutcome<Message> {
+  send(body: unknown, context: FakeSendContext = {}): FakeOutcome<Message> {
     const shape = this.validateSendBody(body);
     if (shape !== null) return shape;
     const req = body as {
@@ -546,27 +595,28 @@ export class FakeMessaging {
       text?: string;
       template?: { name: string; language: string; variables?: Record<string, string>; components?: unknown[] };
     };
-    if (this.#credits !== null && this.#credits < 1) {
-      return refuse(402, 'insufficient_credits', 'The account does not have enough credits to send this message.');
-    }
     const connection = this.#connections.find((c) => c.id === req.connection_id);
     if (!connection) return refuse(404, 'not_found', 'No such connection.');
-    if (connection.status !== 'active') return unprocessable('connection_inactive', 'The connection cannot send now.');
-    if (req.text !== undefined && connection.channel === 'whatsapp') {
-      return unprocessable('text_not_supported', 'This connection sends templates only.');
+    for (const capability of ['messaging', CHANNEL_CAPABILITY[connection.channel] ?? 'messaging']) {
+      if (context.capabilities?.[capability] === false) {
+        return refuse(403, 'capability_disabled', 'This messaging channel is not enabled for this account.', { capability });
+      }
     }
-    if (req.template !== undefined && connection.channel === 'whatsapp_personal') {
-      return unprocessable('template_not_supported', 'This connection sends free text only.');
-    }
+    if (connection.status !== 'active') return unprocessable('connection_inactive');
+    if (req.text !== undefined && connection.channel === 'whatsapp') return unprocessable('text_not_supported', { field: 'text' });
+    if (req.template !== undefined && connection.channel !== 'whatsapp') return unprocessable('template_not_supported', { field: 'template' });
     if (req.template !== undefined) {
       const { name, language } = req.template;
-      const template = this.#templates.find((t) => t.name === name && t.language === language && t.channel === 'whatsapp');
-      if (!template) return unprocessable('template_not_found', 'No template with this name and language.');
-      if (template.status !== 'approved') return unprocessable('template_not_approved', 'The template is not approved.');
+      const template = this.#templates.find((t) => t.name === name && t.language === language);
+      if (!template) return unprocessable('template_not_found', { field: 'template' });
+      if (template.status !== 'approved') return unprocessable('template_not_approved', { field: 'template' });
       if (req.template.components === undefined) {
         const problem = variablesProblem(template.parameters, req.template.variables ?? {});
         if (problem !== null) return problem;
       }
+    }
+    if (this.#credits !== null && this.#credits < 1) {
+      return refuse(402, 'insufficient_credits', 'The account does not have enough credits to send this message.');
     }
     if (this.#credits !== null) this.#credits -= 1;
     const at = this.#iso();
@@ -592,25 +642,41 @@ export class FakeMessaging {
 
   // ── Internals ────────────────────────────────────────────────────────────
 
-  /** Newest first (by `created_at`, then the later-added first), cut at `cursor` / `limit`. */
-  #page<T extends { created_at: string }>(items: T[], query: Record<string, string>): FakeOutcome<ListResponse<T>> {
-    const limit = query.limit === undefined ? 25 : Number(query.limit);
-    if (!/^\d+$/.test(query.limit ?? '25') || !Number.isInteger(limit) || limit < 1 || limit > 100) {
-      return invalid('limit must be 1 to 100.');
-    }
-    let offset = 0;
+  /**
+   * A list as Master answers it: the query checked (unknown parameters are `(body)`, as Zod's
+   * strict query reports them; each bad value its own field), then newest first by
+   * (`created_at`, `id`), paged by keyset. The cursor holds the last served row's key, so rows
+   * added between pages are neither repeated nor skipped.
+   */
+  #list<T extends { created_at: string; id: string }>(
+    query: Record<string, string>,
+    filters: Record<string, (value: string) => boolean>,
+    items: T[],
+    keep: (item: T, filters: Record<string, string | undefined>) => boolean,
+  ): FakeOutcome<ListResponse<T>> {
+    const fields: string[] = [];
+    if (query.cursor !== undefined && !isString(query.cursor, 1, 1024)) fields.push('cursor');
+    const limit = parseLimit(query.limit);
+    if (limit === null) fields.push('limit');
+    for (const [name, ok] of Object.entries(filters)) if (query[name] !== undefined && !ok(query[name]!)) fields.push(name);
+    if (onlyKeys(query, ['cursor', 'limit', ...Object.keys(filters)]) !== undefined) fields.push('(body)');
+    if (fields.length > 0) return invalidFields(fields);
+    let after: [string, string] | null = null;
     if (query.cursor !== undefined) {
-      const m = /^cur_(\d+)$/.exec(query.cursor);
-      if (!m) return invalid('Unknown cursor.');
-      offset = Number(m[1]);
+      after = decodeCursor(query.cursor);
+      if (after === null) {
+        return invalidFields(['cursor'], 'cursor is not valid; pass back a next_cursor exactly as it was returned');
+      }
     }
     const sorted = items
-      .map((item, index) => ({ item, index }))
-      .sort((a, b) => (a.item.created_at === b.item.created_at ? b.index - a.index : a.item.created_at < b.item.created_at ? 1 : -1))
-      .map(({ item }) => item);
-    const data = structuredClone(sorted.slice(offset, offset + limit));
-    const next = offset + limit < sorted.length ? `cur_${offset + limit}` : null;
-    return { ok: true, value: { data, next_cursor: next } };
+      .filter((item) => keep(item, query))
+      .sort((a, b) => (a.created_at !== b.created_at ? (a.created_at < b.created_at ? 1 : -1) : a.id < b.id ? 1 : a.id > b.id ? -1 : 0));
+    const start = after === null ? 0 : sorted.findIndex((r) => r.created_at < after[0] || (r.created_at === after[0] && r.id < after[1]));
+    const rest = start < 0 ? [] : sorted.slice(start, start + limit! + 1);
+    const served = rest.slice(0, limit!);
+    const last = served[served.length - 1];
+    const next = rest.length > limit! && last !== undefined ? encodeCursor([last.created_at, last.id]) : null;
+    return { ok: true, value: { data: structuredClone(served), next_cursor: next } };
   }
 
   #find<T extends { id: string }>(list: T[], id: string, what: string): T {
@@ -635,14 +701,12 @@ export class FakeMessaging {
 
 /** Master's check of `template.variables` against a template's parameters (names only, never values). */
 function variablesProblem(parameters: Template['parameters'], variables: Record<string, string>): FakeRefusal | null {
-  if (parameters.some((p) => p.variable === null)) {
-    return unprocessable('components_required', 'The template has a media or location parameter: send template.components.');
-  }
+  if (parameters.some((p) => p.variable === null)) return unprocessable('components_required', { field: 'template.components' });
   const expected = new Set(parameters.map((p) => p.variable as string));
   const missing = [...expected].filter((v) => !Object.hasOwn(variables, v));
-  if (missing.length > 0) return unprocessable('missing_variables', 'Some template variables are missing.', missing);
+  if (missing.length > 0) return unprocessable('missing_variables', { field: 'template.variables', variables: missing });
   const unknown = Object.keys(variables).filter((v) => !expected.has(v)).sort();
-  if (unknown.length > 0) return unprocessable('unknown_variables', 'Some template variables are not in the template.', unknown);
+  if (unknown.length > 0) return unprocessable('unknown_variables', { field: 'template.variables', variables: unknown });
   return null;
 }
 

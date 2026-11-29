@@ -65,7 +65,12 @@
       "type": "object",
       "additionalProperties": false,
       "properties": {
-        "credits": { "type": ["integer", "null"], "minimum": 0, "description": "Sends left before 402 insufficient_credits; null (the default) is unlimited." }
+        "credits": { "type": ["integer", "null"], "minimum": 0, "description": "Sends left before 402 insufficient_credits; null (the default) is unlimited." },
+        "capabilities": {
+          "type": "object",
+          "additionalProperties": { "type": "boolean" },
+          "description": "Merged over the fake identity's capabilities (only an explicit false turns one off), e.g. { \"messaging.whatsapp\": false }."
+        }
       }
     },
     "client_options": {

@@ -1,0 +1,29 @@
+{
+  "name": "messages_send_invalid_fields_not_values",
+  "description": "A body with a bad connection_id and to (and free text that must not be echoed) fails the request schema: 400 invalid_request with details.fields naming the fields (never values); ValidationError, not retried.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "conn_1",
+      "to": "98765",
+      "text": "secret-value"
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "invalid_request",
+      "status": 400,
+      "retryable": false,
+      "details": {
+        "fields": [
+          "connection_id",
+          "to"
+        ]
+      }
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

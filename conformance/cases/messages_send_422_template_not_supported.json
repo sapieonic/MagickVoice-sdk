@@ -25,7 +25,8 @@
       "status": 422,
       "retryable": false,
       "details": {
-        "reason": "template_not_supported"
+        "reason": "template_not_supported",
+        "field": "template"
       }
     }
   },

@@ -24,6 +24,7 @@
       "retryable": false,
       "details": {
         "reason": "missing_variables",
+        "field": "template.variables",
         "variables": [
           "customer_name",
           "button.0.1"

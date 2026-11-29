@@ -1,6 +1,6 @@
 {
   "name": "messages_send_invalid_neither_template_nor_text",
-  "description": "A body with neither template nor text fails the request schema: 400 invalid_request, ValidationError, not retried.",
+  "description": "A body with neither template nor text fails the request schema: 400 invalid_request with details.fields naming the fields (never values); ValidationError, not retried.",
   "request": {
     "method": "send_message",
     "body": {
@@ -14,7 +14,12 @@
       "class": "ValidationError",
       "code": "invalid_request",
       "status": 400,
-      "retryable": false
+      "retryable": false,
+      "details": {
+        "fields": [
+          "template"
+        ]
+      }
     }
   },
   "expect_attempts": 1,

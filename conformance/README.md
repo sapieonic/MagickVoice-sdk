@@ -31,7 +31,7 @@ behaviour change in one SDK lands with a case here, and every SDK passes it befo
 | `request.method` | `me`: the public `me()` method (GET `/integrations/v1/me`). `post_test_echo`: a POST to the fake's test-only route `/integrations/v1/_test/echo` through the SDK's low-level request call, with `request.body` (default `{}`). `list_connections`, `list_templates`, `list_messages`: the public list method with `request.params`, walked to the last page with the SDK's auto-pager. `get_connection`, `get_template`, `retrieve_message`: the public method with `request.id`. `send_message`: the public send with `request.body`. |
 | `request.params`, `request.id` | A list's filters and `limit` (the pager adds `cursor`), as given; the id of a get. |
 | `setup` | Calls made first, in order, with the same client and the same fields as `request`; their outcomes are not checked (a setup send may be refused on purpose). Every `expect_*` sees only the main request's requests and waits. |
-| `fake_state` | Set on the fake after the reset, before `setup`: `credits` (sends left before 402 `insufficient_credits`; null, the default, is unlimited). |
+| `fake_state` | Set on the fake after the reset, before `setup`: `credits` (sends left before 402 `insufficient_credits`; null, the default, is unlimited) and `capabilities` (merged over `FAKE_IDENTITY`'s; only an explicit `false` turns one off). The runner serves `FAKE_IDENTITY` with those capabilities on every case. |
 | `request.options` | Per-call options: `idempotency_key`, `timeout_ms`, `max_retries`. |
 | `request.override_headers` | Runner hook for cases about the fake's own refusals: on every attempt the runner's transport replaces these headers after the SDK built the request (a string sets it, `null` removes it). Stands in for a client that breaks the rules (no `Idempotency-Key`, an invalid one). |
 | `client_options` | Client construction: `api_key`, `timeout_ms`, `max_retries`. Unset means the SDK default. |
@@ -57,12 +57,15 @@ A runner in any language:
    the messaging routes, 404 `not_found` for anything else).
 
    The messaging routes answer from the fake's default fixtures (`FAKE_CONNECTIONS`,
-   `FAKE_TEMPLATES`; `docs/testing.md` lists them with their ids), newest first, with cursors
-   `cur_<offset>`; new message ids are `3e000000-0000-4000-8000-` and a 12-digit count from 1
+   `FAKE_TEMPLATES`; `docs/testing.md` lists them with their ids), newest first by
+   (`created_at`, `id`), paged by keyset with the API's cursor (base64url, no padding, of the
+   JSON `{"v":1,"k":[<created_at>,<id>]}` of the last served row); new message ids are `3e000000-0000-4000-8000-` and a 12-digit count from 1
    after the reset (shared with other ids the fake makes). A send is checked in the API's order
-   (`docs/testing.md`, "Messaging state"): scope, then the request schema (400, before the
-   `Idempotency-Key`: a 400 is never claimed and a queued response is not taken), then the key's
-   rules below, then credits, connection, channel, template and variables. The fake applies the API's checks in the API's
+   (`docs/testing.md`, "Messaging state"): scope (403), the request schema (400 with
+   `details.fields`); neither takes the `Idempotency-Key` nor a queued response; then the key's
+   rules below; then the connection (404), the capabilities (403 `capability_disabled`), 422
+   `connection_inactive`, the channel, the template, the variables (each 422 with `details.field`),
+   and credits (402) last. The fake applies the API's checks in the API's
    order, before a queued response is taken:
    1. **The key, on every path.** A request with a key the fake does not accept gets 401
       `unauthenticated` (a 404 or 413 goes only to a valid key) and does not consume a queued
@@ -111,8 +114,11 @@ filters sent, gets, 404 on each get and on a send's connection, 401 and 403 on a
 on a send (client and per call); sends of a template, free text and components; the replay
 (`idempotent_replayed`) and `idempotency_key_reused`; 409 `conflict`, 5xx and a reset retried
 with the same key and body; 402 from the fake's credits; 403 `capability_disabled`; the four
-request-schema 400s; each 422 `details.reason` (eight from the fake's own rules,
-`rejected_by_provider` scripted) and a stored 422 replayed.
+request-schema 400s with `details.fields` (and a 400 that takes no key); each 422
+`details.reason` with its `details.field` (eight from the fake's own rules,
+`rejected_by_provider` scripted) and a stored 422 replayed; 403 `capability_disabled` for each
+capability, after the 404 and before `connection_inactive`; credits checked last; a stored 404
+replayed and holding its key; a get's id percent-encoded as one path segment.
 
 `me` success and the headers sent; every v1 code in the contract table (class, status,
 retryable); `idempotency_key_reused` on 422; `details` and the envelope's `request_id` fallback;

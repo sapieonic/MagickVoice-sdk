@@ -39,7 +39,11 @@ describe('FakeMagickVoice messaging', () => {
     const ids = [];
     for await (const c of pager) ids.push(c.id);
     expect(ids).toHaveLength(3);
-    expect(fake.calls.map((c) => c.params)).toEqual([{ limit: 1 }, { limit: 1, cursor: 'cur_1' }, { limit: 1, cursor: 'cur_2' }]);
+    expect(fake.calls.map((c) => c.params)).toEqual([
+      { limit: 1 },
+      { limit: 1, cursor: expect.any(String) },
+      { limit: 1, cursor: expect.any(String) },
+    ]);
     expect(await fake.templates.list()).toBeInstanceOf(Page);
   });
 
@@ -71,7 +75,7 @@ describe('FakeMagickVoice messaging', () => {
     const bad = { ...welcome, template: { name: 'payment_reminder', language: 'en', variables: { amount: '1' } } };
     const err = await caught<ValidationError>(fake.messages.send(bad, { idempotencyKey: 'b' }));
     expect(err).toBeInstanceOf(ValidationError);
-    expect(err.details).toEqual({ reason: 'missing_variables', variables: ['customer_name', 'button.0.1'] });
+    expect(err.details).toEqual({ reason: 'missing_variables', field: 'template.variables', variables: ['customer_name', 'button.0.1'] });
     fake.messaging.updateTemplate(FAKE_TEMPLATES[0]!.id, { parameters: [] });
     await expect(fake.messages.send(bad, { idempotencyKey: 'b' })).rejects.toMatchObject({ details: { reason: 'missing_variables' } });
 
@@ -166,14 +170,53 @@ describe('FakeMessaging', () => {
     expect(() => m.setMessageStatus('missing', 'sent')).toThrow(RangeError);
   });
 
-  it('lists refuse unknown parameters, bad limits and cursors', () => {
+  it('lists refuse unknown parameters, bad limits and cursors, naming the fields as Master does', () => {
     const m = new FakeMessaging();
+    const fields = (outcome: unknown) => (outcome as { details?: { fields?: string[] } }).details?.fields;
     expect(m.listConnections({ foo: '1' })).toMatchObject({ ok: false, status: 400, code: 'invalid_request' });
-    expect(m.listConnections({ limit: '101' })).toMatchObject({ ok: false, status: 400 });
-    expect(m.listConnections({ limit: '1.5' })).toMatchObject({ ok: false, status: 400 });
-    expect(m.listTemplates({ cursor: 'garbage' })).toMatchObject({ ok: false, status: 400 });
-    expect(m.listMessages({ connection_id: 'x' })).toMatchObject({ ok: false, status: 400 });
-    expect(m.listConnections({ channel: 'sms' })).toMatchObject({ ok: false, status: 400 });
+    expect(fields(m.listConnections({ foo: '1' }))).toEqual(['(body)']);
+    expect(fields(m.listConnections({ limit: '101' }))).toEqual(['limit']);
+    expect(fields(m.listConnections({ limit: '1.5' }))).toEqual(['limit']);
+    expect(fields(m.listConnections({ limit: 'abc' }))).toEqual(['limit']);
+    expect(m.listTemplates({ cursor: 'garbage!' })).toMatchObject({ ok: false, details: { fields: ['cursor'] } });
+    expect(m.listTemplates({ cursor: 'Z2FyYmFnZQ' })).toMatchObject({ ok: false, details: { fields: ['cursor'] } });
+    expect(fields(m.listMessages({ connection_id: 'x', status: 'bogus', to: '1' }))).toEqual(['connection_id', 'status', 'to']);
+    expect(fields(m.listConnections({ channel: 'sms' }))).toEqual(['channel']);
     expect(m.listConnections({ limit: '100' })).toMatchObject({ ok: true, value: { next_cursor: null } });
+  });
+
+  it('limit: blank is the default 25, and 1.0 is 1, as Master coerces it', () => {
+    const m = new FakeMessaging();
+    for (let i = 0; i < 30; i++) m.addMessage();
+    const blank = m.listMessages({ limit: '' });
+    expect(blank.ok && blank.value.data.length).toBe(25);
+    const spaces = m.listMessages({ limit: '  ' });
+    expect(spaces.ok && spaces.value.data.length).toBe(25);
+    const one = m.listMessages({ limit: '1.0' });
+    expect(one.ok && one.value.data.length).toBe(1);
+  });
+
+  it('the cursor is a keyset: a message added between pages is neither repeated nor skipped', () => {
+    let t = 0;
+    const m = new FakeMessaging({ now: () => new Date(Date.UTC(2026, 0, 1, 0, 0, t++)) });
+    const first = [m.addMessage(), m.addMessage(), m.addMessage(), m.addMessage()];
+    const page1 = m.listMessages({ limit: '2' });
+    if (!page1.ok) throw new Error('page 1');
+    expect(page1.value.data.map((x) => x.id)).toEqual([first[3]!.id, first[2]!.id]);
+    m.addMessage(); // newer than everything: belongs before page 1, so it must not appear on page 2
+    const page2 = m.listMessages({ limit: '2', cursor: page1.value.next_cursor! });
+    if (!page2.ok) throw new Error('page 2');
+    expect(page2.value.data.map((x) => x.id)).toEqual([first[1]!.id, first[0]!.id]);
+    expect(page2.value.next_cursor).toBeNull();
+  });
+
+  it('same created_at: the id breaks the tie, newest (highest) id first', () => {
+    const m = new FakeMessaging({ now: () => new Date('2026-01-01T00:00:00Z') });
+    const ids = [m.addMessage().id, m.addMessage().id, m.addMessage().id];
+    const p1 = m.listMessages({ limit: '1' });
+    if (!p1.ok) throw new Error('p1');
+    const p2 = m.listMessages({ limit: '5', cursor: p1.value.next_cursor! });
+    if (!p2.ok) throw new Error('p2');
+    expect([...p1.value.data, ...p2.value.data].map((x) => x.id)).toEqual([...ids].reverse());
   });
 });

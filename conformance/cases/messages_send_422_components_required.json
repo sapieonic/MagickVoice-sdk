@@ -23,7 +23,8 @@
       "status": 422,
       "retryable": false,
       "details": {
-        "reason": "components_required"
+        "reason": "components_required",
+        "field": "template.components"
       }
     }
   },

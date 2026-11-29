@@ -120,7 +120,7 @@
       "query": {
         "status": "approved",
         "limit": "2",
-        "cursor": "cur_2"
+        "cursor": "eyJ2IjoxLCJrIjpbIjIwMjYtMDEtMDFUMDA6MDA6MDIuMDAwWiIsIjdlMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiJdfQ"
       }
     }
   ]

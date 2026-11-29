@@ -325,6 +325,8 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     error: { code, message, request_id: requestId, ...(details ? { details } : {}) },
   });
 
+  const me = (key: string): Me => (typeof identity === 'function' ? identity(key) : identity);
+
   const route = (rec: RecordedRequest, key: string, requestId: string): ScriptedResponse => {
     const error = (status: number, code: string, message: string): ScriptedResponse => ({
       status,
@@ -364,7 +366,7 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
           return answer(messaging.retrieveMessage(mr.id!));
         case 'sendMessage':
           // The shape was checked before the Idempotency-Key (handle).
-          return answer(messaging.send(JSON.parse(rec.body)), 201);
+          return answer(messaging.send(JSON.parse(rec.body), { capabilities: me(key).capabilities }), 201);
       }
     }
     if (isEcho(rec)) {
@@ -499,8 +501,14 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     if (mr !== null) {
       // As the API: the key's scope, then the request schema (a 400 is neither claimed nor stored
       // under the Idempotency-Key), before a queued response is taken.
-      const me = typeof identity === 'function' ? identity(key) : identity;
-      if (!me.scopes.includes(mr.scope)) return fail(403, 'permission_denied', `This key does not have the ${mr.scope} scope.`);
+      if (!me(key).scopes.includes(mr.scope)) {
+        return send(res, requestId, {
+          status: 403,
+          body: envelope('permission_denied', `This integration key does not have the "${mr.scope}" scope.`, requestId, {
+            required_scope: mr.scope,
+          }),
+        });
+      }
       if (mr.op === 'sendMessage') {
         let parsed: unknown;
         try {
@@ -509,7 +517,9 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
           return fail(400, 'invalid_request', 'The body is not JSON.');
         }
         const problem = messaging.validateSendBody(parsed);
-        if (problem !== null) return fail(problem.status, problem.code, problem.message);
+        if (problem !== null) {
+          return send(res, requestId, { status: problem.status, body: envelope(problem.code, problem.message, requestId, problem.details) });
+        }
       }
     }
     if (index === -1 && isEcho(rec) && rec.body !== '') {

@@ -4,8 +4,8 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MagickVoice, MagickVoiceError } from '../src/index.js';
-import type { PagePromise, RequestOptions, SendMessageParams } from '../src/index.js';
-import { FAKE_API_KEY, startFakeServer } from '../src/testing/index.js';
+import type { Me, PagePromise, RequestOptions, SendMessageParams } from '../src/index.js';
+import { FAKE_API_KEY, FAKE_IDENTITY, startFakeServer } from '../src/testing/index.js';
 import type { FakeServer, RecordedRequest, ScriptedResponse } from '../src/testing/index.js';
 
 interface CaseResponse {
@@ -45,7 +45,7 @@ interface ConformanceCase {
   description: string;
   request: CaseCall & { override_headers?: Record<string, string | null> };
   setup?: CaseCall[];
-  fake_state?: { credits?: number | null };
+  fake_state?: { credits?: number | null; capabilities?: Record<string, boolean> };
   client_options?: { api_key?: string; timeout_ms?: number; max_retries?: number };
   server: CaseResponse | CaseResponse[];
   expect:
@@ -196,6 +196,9 @@ describe('conformance', () => {
   it.each(cases)('$data.name', async ({ data: c }) => {
     server.reset();
     if (c.fake_state?.credits !== undefined) server.messaging.setCredits(c.fake_state.credits);
+    const identity = structuredClone(FAKE_IDENTITY) as Me;
+    identity.capabilities = { ...identity.capabilities, ...c.fake_state?.capabilities };
+    server.setIdentity(identity);
     const steps = Array.isArray(c.server) ? c.server : [c.server];
     server.enqueue(...steps.map(toScripted));
 

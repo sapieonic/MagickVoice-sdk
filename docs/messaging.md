@@ -124,13 +124,19 @@ first.
 
 ## When a send is refused
 
+In the order the API checks:
+
 | What | Error |
 |---|---|
-| Body shape (both or neither of template and text, both variables and components, `to` not E.164, ...) | `ValidationError` `invalid_request` (400) |
+| The key lacks `messaging.send` | `PermissionDeniedError` `permission_denied` (403), `details.required_scope` |
+| Body shape (both or neither of template and text, both variables and components, `to` not E.164, ...) | `ValidationError` `invalid_request` (400), `details.fields` names the fields |
 | A `connection_id` that is not the account's | `NotFoundError` `not_found` (404) |
-| Too few credits | `InsufficientCreditsError` `insufficient_credits` (402) |
-| The key lacks `messaging.send`, or messaging is off for the account | `PermissionDeniedError` `permission_denied` / `capability_disabled` (403) |
-| The request is well formed but cannot be sent | `ValidationError` `validation_failed` (422), with `details.reason` |
+| Messaging, or the connection's channel, is off for the account | `PermissionDeniedError` `capability_disabled` (403), `details.capability`: `messaging`, `messaging.whatsapp` or `messaging.whatsapp_personal` |
+| The request is well formed but cannot be sent | `ValidationError` `validation_failed` (422), with `details.reason` and `details.field` |
+| Too few credits (checked last) | `InsufficientCreditsError` `insufficient_credits` (402) |
+
+The first two take no idempotency key: fix the body and resend with the same key. Everything
+after is stored under the key, except the 402.
 
 `details.reason` of a 422 is one of `SEND_MESSAGE_VALIDATION_REASONS`:
 
@@ -146,7 +152,9 @@ first.
 | `connection_inactive` | the connection cannot send now |
 | `rejected_by_provider` | WhatsApp refused it |
 
-`details.variables` lists names, never values.
+`details` is `SendMessageValidationDetails`: `reason`, `field` (the request field it is
+about: `text`, `template`, `template.variables` or `template.components`) and, for the variable
+reasons, `variables`, which lists names, never values.
 
 ```ts
 try {

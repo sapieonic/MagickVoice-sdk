@@ -164,8 +164,9 @@ export class FakeMagickVoice implements MagickVoiceClient {
   #checkScope(scope: Scope): void {
     if (!this.identity.scopes.includes(scope)) {
       throw errorForCode('permission_denied', {
-        message: `This key does not have the ${scope} scope.`,
+        message: `This integration key does not have the "${scope}" scope.`,
         requestId: this.#nextRequestId(),
+        details: { required_scope: scope },
       });
     }
   }
@@ -227,8 +228,9 @@ export class FakeMagickVoice implements MagickVoiceClient {
     }
     this.#begin({ method: 'messages.send', options, body: structuredClone(body), idempotencyKey });
     this.#checkScope('messaging.send');
+    // As the API: the scope and the body shape come before the key, so neither is stored.
     const shape = this.messaging.validateSendBody(body);
-    if (shape !== null) throw this.#refusal(shape); // the API checks the shape before the key: not stored
+    if (shape !== null) throw this.#refusal(shape);
 
     const hash = canonicalJson(body);
     const stored = this.#sends.get(idempotencyKey);
@@ -239,8 +241,9 @@ export class FakeMagickVoice implements MagickVoiceClient {
       });
     }
     const replayed = stored !== undefined;
-    const outcome = stored?.outcome ?? this.messaging.send(body);
-    // As the API: every answer is stored except 402 (and 409, 429, 5xx, which this fake never makes).
+    const outcome = stored?.outcome ?? this.messaging.send(body, { capabilities: this.identity.capabilities });
+    // As the API: every answer after the claim is stored (404, 403 capability_disabled, 422)
+    // except 402 (and 409, 429, 5xx, which this fake never makes).
     if (!replayed && (outcome.ok || outcome.status !== 402)) this.#sends.set(idempotencyKey, { hash, outcome });
     if (!outcome.ok) throw this.#refusal(outcome);
     const data = structuredClone(outcome.value);

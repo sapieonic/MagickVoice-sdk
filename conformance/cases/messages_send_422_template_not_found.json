@@ -20,7 +20,8 @@
       "status": 422,
       "retryable": false,
       "details": {
-        "reason": "template_not_found"
+        "reason": "template_not_found",
+        "field": "template"
       }
     }
   },

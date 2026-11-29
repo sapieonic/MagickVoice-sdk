@@ -23,7 +23,8 @@
       "status": 422,
       "retryable": false,
       "details": {
-        "reason": "template_not_approved"
+        "reason": "template_not_approved",
+        "field": "template"
       }
     }
   },

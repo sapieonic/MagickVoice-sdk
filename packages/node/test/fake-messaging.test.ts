@@ -345,3 +345,19 @@ describe('FakeMagickVoice shares the API idempotency rules with the server fake'
     });
   });
 });
+
+describe('FakeMagickVoice reads need messaging.read', () => {
+  it('every read is PermissionDeniedError with required_scope without it', async () => {
+    const fake = new FakeMagickVoice({ identity: { ...structuredClone(FAKE_IDENTITY), scopes: ['messaging.send'] } });
+    for (const call of [
+      () => fake.connections.list(),
+      () => fake.connections.get(BUSINESS),
+      () => fake.templates.list(),
+      () => fake.templates.get(FAKE_TEMPLATES[0]!.id),
+      () => fake.messages.list(),
+      () => fake.messages.retrieve('3e000000-0000-4000-8000-000000000001'),
+    ]) {
+      await expect(call()).rejects.toMatchObject({ code: 'permission_denied', details: { required_scope: 'messaging.read' } });
+    }
+  });
+});

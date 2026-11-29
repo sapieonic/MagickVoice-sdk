@@ -10,6 +10,7 @@ import {
   RateLimitError,
 } from '../src/index.js';
 import type { MagickVoiceClient, PermissionDeniedError } from '../src/index.js';
+import type { FakeServer } from '../src/testing/index.js';
 import { caught } from './helpers/fetch.js';
 import { FAKE_API_KEY, FAKE_IDENTITY, FakeMagickVoice, createFakeHandler, startFakeServer } from '../src/testing/index.js';
 
@@ -143,6 +144,207 @@ describe('startFakeServer', () => {
     await server.close();
     expect(await pending).toMatchObject({ code: 'connection_error' });
   });
+});
+
+describe("the fake's v1 rules, as the API applies them", () => {
+  const ECHO = '/integrations/v1/_test/echo';
+  const BEARER = { authorization: `Bearer ${FAKE_API_KEY}` };
+
+  async function call(
+    server: FakeServer,
+    path: string,
+    init: { method?: string; headers?: Record<string, string>; body?: string } = {},
+  ): Promise<{ status: number; headers: Headers; body: unknown }> {
+    const res = await fetch(`${server.url}${path}`, {
+      method: init.method ?? 'GET',
+      headers: init.headers ?? {},
+      ...(init.body === undefined ? {} : { body: init.body }),
+    });
+    const text = await res.text();
+    let body: unknown = text;
+    try {
+      body = JSON.parse(text);
+    } catch {
+      // not JSON
+    }
+    return { status: res.status, headers: res.headers, body };
+  }
+  const post = (server: FakeServer, key: string | undefined, body: unknown = { n: 1 }, path = ECHO) =>
+    call(server, path, {
+      method: 'POST',
+      headers: { ...BEARER, 'content-type': 'application/json', ...(key === undefined ? {} : { 'idempotency-key': key }) },
+      body: JSON.stringify(body),
+    });
+  const codeOf = (body: unknown): unknown => (body as { error?: { code?: unknown } }).error?.code;
+
+  async function withServer(fn: (server: FakeServer) => Promise<void>, options: Parameters<typeof startFakeServer>[0] = {}) {
+    const server = await startFakeServer(options);
+    try {
+      await fn(server);
+    } finally {
+      await server.close();
+    }
+  }
+
+  it('a v1 POST without an Idempotency-Key is 400 invalid_request, and a queued response is kept', () =>
+    withServer(async (server) => {
+      server.enqueue({ status: 201, body: { queued: true } });
+      const missing = await post(server, undefined);
+      expect(missing.status).toBe(400);
+      expect(codeOf(missing.body)).toBe('invalid_request');
+      expect(missing.headers.get('x-request-id')).toBe('req_fake_000001');
+      // The refusal came before the endpoint: the queued answer goes to the next valid POST.
+      expect(await post(server, 'k-1')).toMatchObject({ status: 201, body: { queued: true } });
+    }));
+
+  it.each([
+    ['empty', ''],
+    ['256 characters', 'k'.repeat(256)],
+    ['a control character', 'a\tb'],
+  ])('an Idempotency-Key that is %s is 400 invalid_request', (_label, key) =>
+    withServer(async (server) => {
+      const res = await post(server, key);
+      expect(res.status).toBe(400);
+      expect(codeOf(res.body)).toBe('invalid_request');
+    }));
+
+  it('a 255-character printable key is accepted', () =>
+    withServer(async (server) => {
+      expect((await post(server, '~'.repeat(255))).status).toBe(200);
+    }));
+
+  it('a POST to an unknown v1 path is 404 with or without a key (the catch-all is not an endpoint)', () =>
+    withServer(async (server) => {
+      expect((await post(server, undefined, {}, '/integrations/v1/nothing')).status).toBe(404);
+      expect((await post(server, 'k', {}, '/integrations/v1/nothing')).status).toBe(404);
+    }));
+
+  it('a body that is not JSON is 400 before the key is looked at', () =>
+    withServer(async (server) => {
+      const res = await call(server, ECHO, { method: 'POST', headers: { ...BEARER, 'content-type': 'application/json' }, body: '{' });
+      expect(res.status).toBe(400);
+      expect((res.body as { error: { message: string } }).error.message).toBe('The body is not JSON.');
+    }));
+
+  it('the same key while the first is still being answered is 409 conflict, then the stored answer is replayed', () =>
+    withServer(async (server) => {
+      server.enqueue({ status: 201, headers: { 'x-request-id': 'req_slow' }, body: { id: 'msg_1' }, delayMs: 300 });
+      const first = post(server, 'slow-1');
+      await new Promise((r) => setTimeout(r, 50));
+      const second = await post(server, 'slow-1');
+      expect(second.status).toBe(409);
+      expect(codeOf(second.body)).toBe('conflict');
+      expect(second.headers.get('x-request-id')).toBe('req_fake_000002');
+      // A different request with that key is refused as reused even while it is in flight.
+      expect(codeOf((await post(server, 'slow-1', { n: 2 })).body)).toBe('idempotency_key_reused');
+      expect(await first).toMatchObject({ status: 201, body: { id: 'msg_1' } });
+      const replay = await post(server, 'slow-1');
+      expect(replay).toMatchObject({ status: 201, body: { id: 'msg_1' } });
+      expect(replay.headers.get('idempotent-replayed')).toBe('true');
+      expect(replay.headers.get('content-type')).toBe('application/json');
+      // A replay is the API's own answer: a fresh X-Request-Id, not the scripted one.
+      expect(replay.headers.get('x-request-id')).toBe('req_fake_000004');
+    }));
+
+  it('a claim is held until the answer is complete even when the caller has gone', () =>
+    withServer(async (server) => {
+      server.enqueue({ status: 200, body: { late: true }, delayMs: 200 });
+      const mv = new MagickVoice(FAKE_API_KEY, { baseUrl: server.url, timeoutMs: 30, maxRetries: 0 });
+      await expect(
+        mv._request({ method: 'POST', path: ECHO, body: { n: 1 } }, { idempotencyKey: 'gone' }),
+      ).rejects.toBeInstanceOf(APITimeoutError);
+      expect(codeOf((await post(server, 'gone')).body)).toBe('conflict');
+      await new Promise((r) => setTimeout(r, 250));
+      const replay = await post(server, 'gone');
+      expect(replay).toMatchObject({ status: 200, body: { late: true } });
+      expect(replay.headers.get('idempotent-replayed')).toBe('true');
+    }));
+
+  it.each([402, 409, 429, 500, 503])('a %i answer is not stored: a retry with the same key runs again', (status) =>
+    withServer(async (server) => {
+      server.enqueue({ status, body: { error: { code: 'x', message: 'x', request_id: 'r' } } }, { status: 201, body: { ran: 2 } });
+      expect((await post(server, 'again')).status).toBe(status);
+      const retry = await post(server, 'again');
+      expect(retry).toMatchObject({ status: 201, body: { ran: 2 } });
+      expect(retry.headers.get('idempotent-replayed')).toBeNull();
+    }));
+
+  it('a reset is not stored either', () =>
+    withServer(async (server) => {
+      server.enqueue({ reset: true });
+      await expect(post(server, 'r')).rejects.toThrow();
+      expect((await post(server, 'r')).status).toBe(200);
+    }));
+
+  it('any other answer, a 4xx included, is stored and replayed instead of reaching the endpoint again', () =>
+    withServer(async (server) => {
+      server.enqueue({ status: 422, rawBody: 'nope' }, { status: 201, body: { second: true } });
+      expect((await post(server, 'v')).status).toBe(422);
+      const replay = await post(server, 'v');
+      expect(replay).toMatchObject({ status: 422, body: 'nope' });
+      expect(replay.headers.get('content-type')).toBe('text/plain');
+      expect(replay.headers.get('idempotent-replayed')).toBe('true');
+      // The second queued answer was not consumed by the replay.
+      expect(await post(server, 'other')).toMatchObject({ status: 201, body: { second: true } });
+    }));
+
+  it('the same request hashes by value: key order and whitespace do not matter, the path does', () =>
+    withServer(async (server) => {
+      const send = (body: string, path = ECHO) =>
+        call(server, path, { method: 'POST', headers: { ...BEARER, 'content-type': 'application/json', 'idempotency-key': 'h' }, body });
+      expect((await send('{"a":1,"b":2}')).status).toBe(200);
+      const replay = await send('{ "b": 2, "a": 1 }');
+      expect(replay.headers.get('idempotent-replayed')).toBe('true');
+      expect(codeOf((await send('{"a":1,"b":2}', `${ECHO}?x=1`)).body)).toBe('idempotency_key_reused');
+    }));
+
+  it('reset() drops a claim still in flight: its late answer is not stored', () =>
+    withServer(async (server) => {
+      server.enqueue({ status: 200, body: { before: true }, delayMs: 100 });
+      const first = post(server, 'z');
+      await new Promise((r) => setTimeout(r, 30));
+      server.reset();
+      await first;
+      const after = await post(server, 'z', { n: 9 });
+      expect(after).toMatchObject({ status: 200, body: { received: { n: 9 } } });
+      expect(after.headers.get('idempotent-replayed')).toBeNull();
+    }));
+
+  it.each([
+    ['/integrations/v1', 'GET'],
+    ['/integrations/v1/', 'GET'],
+    ['/integrations/v1/nothing', 'GET'],
+    ['/elsewhere', 'GET'],
+    ['/integrations/v1/nothing', 'POST'],
+  ])('%s (%s): the key is checked first, 401 without one, 404 with one', (path, method) =>
+    withServer(async (server) => {
+      const anonymous = await call(server, path, { method });
+      expect(anonymous.status).toBe(401);
+      expect(codeOf(anonymous.body)).toBe('unauthenticated');
+      expect(anonymous.headers.get('x-request-id')).toMatch(/^req_fake_\d{6}$/);
+      const keyed = await call(server, path, { method, headers: BEARER });
+      expect(keyed.status).toBe(404);
+      expect(codeOf(keyed.body)).toBe('not_found');
+      expect(keyed.headers.get('x-request-id')).toMatch(/^req_fake_\d{6}$/);
+    }));
+
+  it('a body over the limit is 401 without a key, 413 with one', () =>
+    withServer(
+      async (server) => {
+        const big = JSON.stringify({ x: 'y'.repeat(200) });
+        expect((await call(server, ECHO, { method: 'POST', body: big })).status).toBe(401);
+        expect((await call(server, ECHO, { method: 'POST', headers: BEARER, body: big })).status).toBe(413);
+      },
+      { maxBodyBytes: 100 },
+    ));
+
+  it('a skipAuth response is served as is to a request without an accepted key', () =>
+    withServer(async (server) => {
+      server.enqueue({ status: 202, body: { raw: true }, skipAuth: true });
+      const res = await call(server, ECHO, { method: 'POST', body: '{}' });
+      expect(res).toMatchObject({ status: 202, body: { raw: true } });
+      expect(res.headers.get('x-request-id')).toBeNull();
+    }));
 });
 
 describe('createFakeHandler (embedded)', () => {

@@ -48,32 +48,53 @@ server.reset();    // clear queue, requests, idempotency store
 await server.close();
 ```
 
+The fake checks what the API checks, in the same order:
+
+1. **The key, on every path.** `Authorization: Bearer <key>` against `apiKeys` (default
+   `[FAKE_API_KEY]`; `addApiKey`, `revokeApiKey`). Without an accepted key every path is 401
+   `unauthenticated`, `/integrations/v1` itself and unknown paths included; their 404 (and a
+   body's 413) goes only to a valid key.
+2. **`Idempotency-Key` on a v1 POST** to an endpoint (a queued response or the echo route; a
+   POST to an unknown path is just 404, as the API's catch-all is not an endpoint):
+   - missing, or not 1 to 255 printable ASCII: 400 `invalid_request`;
+   - the same key while its first request is still being answered (a `delayMs` or `stallBodyMs`
+     still running, even after the client gave up): 409 `conflict`;
+   - the same key with a different request (method, path with query, or body by value):
+     409 `idempotency_key_reused`;
+   - the same key after a stored answer: that answer again (status, `content-type`, body) with
+     `Idempotent-Replayed: true`.
+
+   Like the API, the fake stores every answer except 402, 409, 429 and 5xx (and a `reset`): for
+   those the claim is released and a retry with the same key runs again (takes the next queued
+   response, or the route). Keys are per API key, kept for `idempotencyTtlMs`.
+
 Routes, when nothing is queued:
 
-- `GET /integrations/v1/me`: checks `Authorization: Bearer <key>` against `apiKeys` (default
-  `[FAKE_API_KEY]`; `addApiKey`, `revokeApiKey`), answers `identity` (default `FAKE_IDENTITY`
-  with the key's prefix; `setIdentity` takes a value or a function of the key), else 401
-  `unauthenticated`.
+- `GET /integrations/v1/me`: answers `identity` (default `FAKE_IDENTITY` with the key's prefix;
+  `setIdentity` takes a value or a function of the key).
 - Test-only (`testRoutes`, default on): `GET /integrations/v1/_test/items?cursor=&limit=` (a cursor
   list over `items`) and `POST /integrations/v1/_test/echo` (echoes the body and
-  `Idempotency-Key`; stores by key: a replay returns `Idempotent-Replayed: true`, a different body
-  is 409 `idempotency_key_reused`).
+  `Idempotency-Key`; a body that is not JSON is 400).
 - Anything else: 404 `not_found`.
 
 Queued responses are taken first-in first-out, optionally only by a request with a given
-`method` and `path`; they carry exactly the headers given. The key is checked first: a request
-with a missing or unknown key gets 401 `unauthenticated` and leaves the queue as it is, unless
-the queued response sets `skipAuth: true`. `stallBodyMs` sends the status and headers at once
-and holds the body (a timeout while reading the body). Routed answers carry
-`X-Request-Id: req_fake_000001`, `..._000002`, ...
+`method` and `path`. A request refused by the checks above (or answered by a replay) leaves the
+queue as it is, unless the queued response sets `skipAuth: true`: then it is served as is even
+to a request without an accepted key. `stallBodyMs` sends the status and headers at once and
+holds the body (a timeout while reading the body).
+
+`X-Request-Id`: the real API sends one on every response, and so does every answer of the
+fake's own (routes, refusals, replays): `req_fake_000001`, `..._000002`, ... A queued response
+carries exactly the headers given, so it has none unless you script one (`enqueueError` always
+does). That is deliberate, a hook for testing a client's fallback to the envelope's
+`request_id`; script an `x-request-id` when you want the real API's shape.
 
 Safety limits (the fake may run inside a shared e2e simulator):
 
 - `requests` records `authorization` redacted (`Bearer mvk_live_012345...4567`) plus
   `authorized: boolean`; never the key. It keeps the latest `maxRecordedRequests` (1000).
 - A body over `maxBodyBytes` (1 MiB) gets 413 and is not kept.
-- The echo route's idempotency store keeps at most `maxIdempotencyKeys` (1000) for
-  `idempotencyTtlMs` (24 h).
+- The idempotency store keeps at most `maxIdempotencyKeys` (1000) for `idempotencyTtlMs` (24 h).
 - `FAKE_IDENTITY` is deeply frozen; `/me` and `FakeMagickVoice` answer fresh copies.
 - `startFakeServer({ host: '::1' })` gives `http://[::1]:<port>`.
 

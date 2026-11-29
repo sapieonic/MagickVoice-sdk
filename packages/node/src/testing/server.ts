@@ -37,7 +37,14 @@ export function redactKey(key: string): string {
 
 /**
  * A response the fake sends instead of its routes, once, to the next matching request. It carries
- * exactly the headers given (no `X-Request-Id` unless scripted).
+ * exactly the headers given: no `X-Request-Id` unless scripted. The real API always sends one, as
+ * the fake's own (routed) answers do; leaving it out is a test hook for a client's fallback to the
+ * envelope's `request_id`.
+ *
+ * It stands in for an endpoint's answer, so the checks the API makes first still apply: the key
+ * (unless `skipAuth`), the body size and, on a v1 POST, the `Idempotency-Key` rules (a missing or
+ * invalid key is 400, a key still in flight 409 `conflict`, a stored answer is replayed). Its own
+ * answer is then stored under the key, or released, by the same rule as the API's.
  */
 export interface ScriptedResponse {
   /** Default 200. */
@@ -54,8 +61,9 @@ export interface ScriptedResponse {
   /** Send the status and headers at once, then hold the body this long (timeouts mid-body). */
   stallBodyMs?: number;
   /**
-   * Serve this even to a request without an accepted key. By default the key is checked first:
-   * a request with a missing or unknown key gets 401 `unauthenticated` and leaves the queue as is.
+   * Serve this even to a request without an accepted key, as is (no `Idempotency-Key` checks for
+   * such a request). By default the key is checked first: a request with a missing or unknown key
+   * gets 401 `unauthenticated` and leaves the queue as is.
    */
   skipAuth?: boolean;
   /** Only a request with this method takes this response. */
@@ -99,7 +107,7 @@ export interface FakeServerOptions {
   identity?: Me | ((apiKey: string) => Me);
   /**
    * A prefix the host mounts the handler under, e.g. `/magickvoice`: stripped before routing;
-   * a request outside it gets 404 `not_found`.
+   * a request outside it gets 404 `not_found` (it is not the API, so no key is checked).
    */
   basePath?: string;
   /**
@@ -114,7 +122,7 @@ export interface FakeServerOptions {
   maxRecordedRequests?: number;
   /** A larger request body gets 413 without being kept. Default 1 MiB. */
   maxBodyBytes?: number;
-  /** The echo route's idempotency store keeps at most this many keys. Default 1000. */
+  /** The idempotency store (every v1 POST) keeps at most this many keys. Default 1000. */
   maxIdempotencyKeys?: number;
   /** ... for this long. Default 24 hours, as the API does. */
   idempotencyTtlMs?: number;
@@ -150,6 +158,51 @@ export interface FakeServer extends Omit<FakeHandler, 'dispose'> {
 
 const V1 = '/integrations/v1';
 
+/** The API's rule for an `Idempotency-Key`: 1 to 255 printable ASCII characters. */
+const IDEMPOTENCY_KEY = /^[\x20-\x7e]{1,255}$/;
+
+/**
+ * Answers the API does not store under an `Idempotency-Key`: they mean "this did not happen" (or,
+ * for 402, "run it again after a top-up"), so the claim is released and a retry runs afresh.
+ */
+function releasesClaim(status: number): boolean {
+  return status >= 500 || status === 402 || status === 409 || status === 429;
+}
+
+/** JSON with object keys sorted at every depth, as the API hashes a request body. */
+function canonicalJson(value: unknown): string {
+  if (value === undefined) return 'null';
+  if (value === null || typeof value !== 'object') return JSON.stringify(value);
+  if (Array.isArray(value)) return `[${value.map((item) => canonicalJson(item)).join(',')}]`;
+  const record = value as Record<string, unknown>;
+  const entries = Object.keys(record)
+    .sort()
+    .filter((k) => record[k] !== undefined)
+    .map((k) => `${JSON.stringify(k)}:${canonicalJson(record[k])}`);
+  return `{${entries.join(',')}}`;
+}
+
+/** "Same request" as the API decides it: method, path with query, and the body's value. */
+function requestHash(method: string, pathAndQuery: string, body: string): string {
+  let canonical: string;
+  if (body === '') canonical = 'null';
+  else {
+    try {
+      canonical = canonicalJson(JSON.parse(body));
+    } catch {
+      canonical = `raw:${body}`;
+    }
+  }
+  return createHash('sha256').update(`${method}\n${pathAndQuery}\n${canonical}`).digest('hex');
+}
+
+type IdempotencyEntry =
+  | { state: 'in_flight'; hash: string; at: number }
+  | { state: 'stored'; hash: string; at: number; status: number; payload: string; contentType: string | null };
+
+/** What `send` reports once an answer is complete (or the connection was reset instead). */
+type Outcome = { reset: true } | { reset: false; status: number; payload: string; contentType: string | null };
+
 /** Builds the fake as a request handler (for embedding in another server). */
 export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler {
   const apiKeys = new Set(options.apiKeys ?? [FAKE_API_KEY]);
@@ -166,16 +219,27 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
   const queue: ScriptedResponse[] = [];
   const requests: RecordedRequest[] = [];
   const timers = new Set<NodeJS.Timeout>();
-  const idempotency = new Map<string, { hash: string; status: number; body: unknown; at: number }>();
+  const idempotency = new Map<string, IdempotencyEntry>();
   let counter = 0;
+  // Bumped by reset(): an answer still pending from before it neither stores nor releases.
+  let epoch = 0;
 
-  const send = (res: ServerResponse, requestId: string | null, scripted: ScriptedResponse): void => {
+  /**
+   * Sends `scripted`. `onDone` runs once the answer is complete, whether or not the client is
+   * still there to read it (the API finishes a request whose caller hung up), or at once on a reset.
+   */
+  const send = (
+    res: ServerResponse,
+    requestId: string | null,
+    scripted: ScriptedResponse,
+    onDone?: (outcome: Outcome) => void,
+  ): void => {
     if (scripted.reset) {
       res.socket?.destroy();
+      onDone?.({ reset: true });
       return;
     }
     const answer = (): void => {
-      if (res.destroyed || res.writableEnded) return;
       const headers: Record<string, string> = requestId === null ? {} : { 'x-request-id': requestId };
       let payload = '';
       if (scripted.rawBody !== undefined) {
@@ -186,15 +250,20 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
         headers['content-type'] = 'application/json';
       }
       for (const [name, value] of Object.entries(scripted.headers ?? {})) headers[name.toLowerCase()] = value;
-      res.writeHead(scripted.status ?? 200, headers);
+      const status = scripted.status ?? 200;
+      const done = (): void => onDone?.({ reset: false, status, payload, contentType: headers['content-type'] ?? null });
+      if (res.destroyed || res.writableEnded) return done();
+      res.writeHead(status, headers);
       if (scripted.stallBodyMs !== undefined && scripted.stallBodyMs > 0) {
         res.flushHeaders();
         later(scripted.stallBodyMs, () => {
           if (!res.destroyed) res.end(payload);
+          done();
         });
         return;
       }
       res.end(payload);
+      done();
     };
     if (scripted.delayMs !== undefined && scripted.delayMs > 0) later(scripted.delayMs, answer);
     else answer();
@@ -217,9 +286,7 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
       status,
       body: envelope(code, message, requestId),
     });
-    if (!rec.path.startsWith(`${V1}/`)) return error(404, 'not_found', 'No such route.');
-    if (!rec.authorized) return error(401, 'unauthenticated', 'Missing or unknown integration key.');
-
+    // The key was checked before this (handle), as the API authenticates before routing.
     if (rec.method === 'GET' && rec.path === `${V1}/me`) {
       return { status: 200, body: typeof identity === 'function' ? identity(key) : identity };
     }
@@ -232,45 +299,86 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
       const next = offset + limit < items.length ? String(offset + limit) : null;
       return { status: 200, body: { data, next_cursor: next } };
     }
-    if (testRoutes && rec.method === 'POST' && rec.path === `${V1}/_test/echo`) {
-      const idemKey = rec.headers['idempotency-key'];
-      let parsed: unknown = null;
-      if (rec.body !== '') {
-        try {
-          parsed = JSON.parse(rec.body);
-        } catch {
-          return error(400, 'invalid_request', 'The body is not JSON.');
-        }
-      }
-      const body = { received: parsed, idempotency_key: idemKey ?? null };
-      if (idemKey === undefined) return { status: 200, body };
-      const hash = createHash('sha256').update(rec.body).digest('hex');
-      const storeKey = `${key}\n${idemKey}`;
-      const now = Date.now();
-      for (const [k, v] of idempotency) {
-        if (now - v.at < idempotencyTtlMs) break; // oldest first: the rest are newer
-        idempotency.delete(k);
-      }
-      const stored = idempotency.get(storeKey);
-      if (stored) {
-        if (stored.hash !== hash) return error(409, 'idempotency_key_reused', 'This Idempotency-Key was used for a different request.');
-        return { status: stored.status, body: stored.body, headers: { 'idempotent-replayed': 'true' } };
-      }
-      idempotency.set(storeKey, { hash, status: 200, body, at: now });
-      while (idempotency.size > maxIdempotencyKeys) idempotency.delete(idempotency.keys().next().value as string);
-      return { status: 200, body };
+    if (isEcho(rec)) {
+      // The body was checked to be JSON before the Idempotency-Key (handle).
+      const received: unknown = rec.body === '' ? null : JSON.parse(rec.body);
+      return { status: 200, body: { received, idempotency_key: rec.headers['idempotency-key'] ?? null } };
     }
+    // `/integrations/v1` itself, unknown v1 paths and paths outside v1 alike (after the key).
     return error(404, 'not_found', 'No such route.');
   };
 
-  const takeScripted = (rec: RecordedRequest): ScriptedResponse | undefined => {
-    const index = queue.findIndex(
+  const isEcho = (rec: RecordedRequest): boolean => testRoutes && rec.method === 'POST' && rec.path === `${V1}/_test/echo`;
+
+  const findScripted = (rec: RecordedRequest): number =>
+    queue.findIndex(
       (s) => (s.method === undefined || s.method.toUpperCase() === rec.method) && (s.path === undefined || s.path === rec.path),
     );
-    if (index === -1) return undefined;
-    // The key is checked first, as the real API does, unless the response opts out.
-    if (!rec.authorized && !queue[index]!.skipAuth) return undefined;
-    return queue.splice(index, 1)[0];
+
+  /**
+   * A v1 POST that reaches an endpoint (a scripted answer or the echo route), under the API's
+   * `Idempotency-Key` rules: the key is required and claimed before the endpoint runs; the same
+   * key while the first is still being answered is 409 `conflict`; with a different request, 409
+   * `idempotency_key_reused`; once stored, the stored answer is replayed with
+   * `Idempotent-Replayed: true`. 402, 409, 429 and 5xx answers (and a reset) release the claim.
+   */
+  const idempotentPost = (
+    res: ServerResponse,
+    rec: RecordedRequest,
+    key: string,
+    pathAndQuery: string,
+    requestId: string,
+    index: number,
+  ): void => {
+    const fail = (status: number, code: string, message: string): void =>
+      send(res, requestId, { status, body: envelope(code, message, requestId) });
+    const idemKey = rec.headers['idempotency-key'];
+    if (idemKey === undefined) {
+      return fail(400, 'invalid_request', 'The Idempotency-Key header is required on every POST.');
+    }
+    if (!IDEMPOTENCY_KEY.test(idemKey)) {
+      return fail(400, 'invalid_request', 'Idempotency-Key must be 1 to 255 printable ASCII characters.');
+    }
+    const now = Date.now();
+    for (const [k, v] of idempotency) {
+      if (now - v.at < idempotencyTtlMs) break; // oldest first: the rest are newer
+      idempotency.delete(k);
+    }
+    const storeKey = `${key}\n${idemKey}`;
+    const hash = requestHash(rec.method, pathAndQuery, rec.body);
+    const existing = idempotency.get(storeKey);
+    if (existing && existing.hash !== hash) {
+      return fail(409, 'idempotency_key_reused', 'This Idempotency-Key was already used with a different request.');
+    }
+    if (existing?.state === 'in_flight') {
+      return fail(409, 'conflict', 'A request with this Idempotency-Key is still in progress.');
+    }
+    if (existing?.state === 'stored') {
+      const headers: Record<string, string> = { 'idempotent-replayed': 'true' };
+      if (existing.contentType !== null) headers['content-type'] = existing.contentType;
+      return send(res, requestId, { status: existing.status, rawBody: existing.payload, headers });
+    }
+
+    const claim: IdempotencyEntry = { state: 'in_flight', hash, at: now };
+    idempotency.set(storeKey, claim);
+    while (idempotency.size > maxIdempotencyKeys) idempotency.delete(idempotency.keys().next().value as string);
+    const claimEpoch = epoch;
+    const finish = (outcome: Outcome): void => {
+      // Only this claim's own answer may store or release it (not one from before a reset).
+      if (claimEpoch !== epoch || idempotency.get(storeKey) !== claim) return;
+      idempotency.delete(storeKey);
+      if (outcome.reset || releasesClaim(outcome.status)) return;
+      idempotency.set(storeKey, {
+        state: 'stored',
+        hash,
+        at: Date.now(),
+        status: outcome.status,
+        payload: outcome.payload,
+        contentType: outcome.contentType,
+      });
+    };
+    if (index !== -1) send(res, null, queue.splice(index, 1)[0]!, finish);
+    else send(res, requestId, route(rec, key, requestId), finish);
   };
 
   const handle = (req: IncomingMessage, res: ServerResponse, body: string, tooLarge: boolean): void => {
@@ -305,10 +413,29 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     const fail = (status: number, code: string, message: string): void =>
       send(res, requestId, { status, body: envelope(code, message, requestId) });
     if (outside) return fail(404, 'not_found', 'No such route.');
+    const index = findScripted(rec);
+    // The key first, on every path, as the API authenticates before anything else: a 404 or a 413
+    // goes only to a caller with a valid key. A queued response is withheld unless it opts out.
+    if (!rec.authorized) {
+      if (index !== -1 && queue[index]!.skipAuth) return send(res, null, queue.splice(index, 1)[0]!);
+      return fail(401, 'unauthenticated', 'Missing or unknown integration key.');
+    }
     if (tooLarge) return fail(413, 'invalid_request', `The body is larger than ${maxBodyBytes} bytes.`);
+    if (index === -1 && isEcho(rec) && rec.body !== '') {
+      // The API parses the body before it looks at the Idempotency-Key.
+      try {
+        JSON.parse(rec.body);
+      } catch {
+        return fail(400, 'invalid_request', 'The body is not JSON.');
+      }
+    }
+    // A POST to a v1 endpoint goes through the Idempotency-Key rules; one to an unknown path gets
+    // the 404 without them, as the API's catch-all does.
+    if (rec.method === 'POST' && path.startsWith(`${V1}/`) && (index !== -1 || isEcho(rec))) {
+      return idempotentPost(res, rec, key, `${path}${url.search}`, requestId, index);
+    }
     // A scripted response carries exactly the headers scripted; routed answers get an X-Request-Id.
-    const scripted = takeScripted(rec);
-    if (scripted) send(res, null, scripted);
+    if (index !== -1) send(res, null, queue.splice(index, 1)[0]!);
     else send(res, requestId, route(rec, key, requestId));
   };
 
@@ -362,6 +489,7 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     requests.length = 0;
     idempotency.clear();
     counter = 0;
+    epoch += 1;
   };
   handler.dispose = () => {
     for (const timer of timers) clearTimeout(timer);

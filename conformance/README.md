@@ -32,6 +32,7 @@ behaviour change in one SDK lands with a case here, and every SDK passes it befo
 | `request.params`, `request.id` | A list's filters and `limit` (the pager adds `cursor`), as given; the id of a get. |
 | `setup` | Calls made first, in order, with the same client and the same fields as `request`; their outcomes are not checked (a setup send may be refused on purpose). Every `expect_*` sees only the main request's requests and waits. |
 | `clock_advance_ms` | After `setup`, before the main request, the runner moves the fake's clock forward this much (the clock is fixed per case, see below). |
+| `after_setup` | Fake state changed after `setup` and `clock_advance_ms`, before the main request: `credits`, `connection_status` (connection id to `active` or `inactive`). |
 | `expect_fake_state` | After the main request: `credits` (sends left), `message_count` (messages the fake holds). |
 | `fake_state` | Set on the fake after the reset, before `setup`: `credits` (sends left before 402 `insufficient_credits`; null, the default, is unlimited) and `capabilities` (merged over `FAKE_IDENTITY`'s; only an explicit `false` turns one off). The runner serves `FAKE_IDENTITY` with those capabilities on every case. |
 | `request.options` | Per-call options: `idempotency_key`, `timeout_ms`, `max_retries`. |
@@ -112,7 +113,8 @@ HTTP attempt and during the wait between retries stops the call with no further 
 
 ## What is covered
 
-Messaging: a send's key bound to its message after the 24 h window (the same body replayed at no
+Messaging: a send's key bound to its message after the 24 h window (its checks still run
+first: an inactive connection is 422; then the same body replayed at no
 cost, another body sent anew); the messaging service's 409 as 422 `connection_inactive`, not
 retried; the fake's scripted `rate_limited` (`error_code`) with `Retry-After: 30` on a send and
 none on a list.

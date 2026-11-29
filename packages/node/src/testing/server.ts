@@ -435,7 +435,8 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
       if (now - v.at < idempotencyTtlMs) break; // oldest first: the rest are newer
       idempotency.delete(k);
     }
-    const storeKey = `${key}\n${idemKey}`;
+    // Per API key, without holding the key itself: its hash.
+    const storeKey = `${createHash('sha256').update(key).digest('hex')}\n${idemKey}`;
     const hash = requestHash(rec.method, pathAndQuery, rec.body);
     const existing = idempotency.get(storeKey);
     if (existing && existing.hash !== hash) {

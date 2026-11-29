@@ -70,6 +70,11 @@ function idPath(collection: string, id: string, method: string): string {
 function listParams(params: unknown, method: string): Record<string, string | number | boolean | null | undefined> {
   if (params === undefined) return {};
   if (!isObject(params)) throw new MagickVoiceConfigError(`${method}(params): params must be an object.`);
+  for (const [name, value] of Object.entries(params)) {
+    if (value !== undefined && value !== null && !['string', 'number', 'boolean'].includes(typeof value)) {
+      throw new MagickVoiceConfigError(`${method}(params): ${name} must be a string, number or boolean.`);
+    }
+  }
   return params as Record<string, string | number | boolean | null | undefined>;
 }
 

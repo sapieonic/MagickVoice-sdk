@@ -48,6 +48,7 @@ interface ConformanceCase {
   setup?: CaseCall[];
   fake_state?: { credits?: number | null; capabilities?: Record<string, boolean> };
   clock_advance_ms?: number;
+  after_setup?: { credits?: number | null; connection_status?: Record<string, 'active' | 'inactive'> };
   expect_fake_state?: { credits?: number | null; message_count?: number };
   client_options?: { api_key?: string; timeout_ms?: number; max_retries?: number };
   server: CaseResponse | CaseResponse[];
@@ -227,6 +228,10 @@ describe('conformance', () => {
       await invoke(mv, call, toRequestOptions(call.options)).catch(() => undefined);
     }
     clockOffsetMs += c.clock_advance_ms ?? 0;
+    if (c.after_setup?.credits !== undefined) server.messaging.setCredits(c.after_setup.credits);
+    for (const [id, status] of Object.entries(c.after_setup?.connection_status ?? {})) {
+      server.messaging.updateConnection(id, { status });
+    }
     const before = server.requests.length;
     delays.length = 0;
 

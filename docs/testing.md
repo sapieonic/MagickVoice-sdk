@@ -87,7 +87,8 @@ The fake checks what the API checks, in the same order:
    Like the API, the fake stores every answer except 402, 409, 429 and 5xx (and a `reset`): for
    those the claim is released and a retry with the same key runs again (takes the next queued
    response, or the route). Keys are per API key, kept for `idempotencyTtlMs` by the fake's
-   clock (`now`); a send stays bound to its message after that (below).
+   clock (`now`); a send stays bound to its message after that, provided it still passes its
+   checks (below).
 
 Routes, when nothing is queued:
 
@@ -230,9 +231,10 @@ on both fakes), so a test moves past it by moving the clock. After it, the key i
 but a send stays bound to its message, as at the API (the messaging service de-duplicates on a
 key derived from the API key, the `Idempotency-Key` and the request, which never expires):
 
-- the same key **and body**: 201 with the original message as it is now and
-  `Idempotent-Replayed: true`; nothing is sent and no credit is used (the credit is still
-  reserved first, so with none left it is 402);
+- the same key **and body**: the send's checks run again first, in the order above (404,
+  403 `capability_disabled`, the 422s, then the credit, which is reserved, so with none left it
+  is 402). Only if it passes them is it 201 with the original message as it is now and
+  `Idempotent-Replayed: true`, nothing sent and no credit used;
 - the same key with **another body**: a new send.
 
 ```ts

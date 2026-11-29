@@ -225,6 +225,11 @@ export class FakeMagickVoice implements MagickVoiceClient {
       throw new MagickVoiceConfigError(`${method}(params): params must be an object.`);
     }
     const filters = { ...(params as Record<string, unknown> | undefined) };
+    for (const [name, value] of Object.entries(filters)) {
+      if (value !== undefined && value !== null && !['string', 'number', 'boolean'].includes(typeof value)) {
+        throw new MagickVoiceConfigError(`${method}(params): ${name} must be a string, number or boolean.`);
+      }
+    }
     const fetchPage = async (cursor: string | null): Promise<Page<T>> => {
       const asked = cursor === null ? filters : { ...filters, cursor };
       this.#begin({ method, options, params: structuredClone(asked) });
@@ -247,13 +252,15 @@ export class FakeMagickVoice implements MagickVoiceClient {
     if (!IDEMPOTENCY_KEY.test(idempotencyKey)) {
       throw new MagickVoiceConfigError('options.idempotencyKey must be 1 to 255 printable ASCII characters.');
     }
-    this.#begin({ method: 'messages.send', options, body: structuredClone(body), idempotencyKey });
+    // What the API receives: the body as JSON carries it (undefined fields dropped).
+    const wire = JSON.parse(JSON.stringify(body)) as unknown;
+    this.#begin({ method: 'messages.send', options, body: structuredClone(wire), idempotencyKey });
     this.#checkScope('messaging.send');
     // As the API: the scope and the body shape come before the key, so neither is stored.
-    const shape = this.messaging.validateSendBody(body);
+    const shape = this.messaging.validateSendBody(wire);
     if (shape !== null) throw this.#refusal(shape);
 
-    const hash = canonicalJson(body);
+    const hash = canonicalJson(wire);
     const now = this.#now().getTime();
     let stored = this.#sends.get(idempotencyKey);
     if (stored !== undefined && now - stored.at >= this.#ttlMs) {
@@ -268,7 +275,7 @@ export class FakeMagickVoice implements MagickVoiceClient {
     }
     const outcome =
       stored?.outcome ??
-      this.messaging.send(body, { capabilities: this.identity.capabilities, sendKey: `${idempotencyKey}\n${hash}` });
+      this.messaging.send(wire, { capabilities: this.identity.capabilities, sendKey: `${idempotencyKey}\n${hash}` });
     const replayed = stored !== undefined || (outcome.ok && outcome.replayed === true);
     // As the API: every answer after the claim is stored (404, 403 capability_disabled, 422)
     // except 402 (and 409, 429, 5xx, which this fake never makes).

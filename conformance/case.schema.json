@@ -78,6 +78,19 @@
       "type": "integer",
       "minimum": 0
     },
+    "after_setup": {
+      "description": "Fake state the runner changes after setup and clock_advance_ms, before the main request.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "credits": { "type": ["integer", "null"], "minimum": 0 },
+        "connection_status": {
+          "type": "object",
+          "description": "Connection id to its new status.",
+          "additionalProperties": { "enum": ["active", "inactive"] }
+        }
+      }
+    },
     "expect_fake_state": {
       "description": "Fake state checked after the main request.",
       "type": "object",

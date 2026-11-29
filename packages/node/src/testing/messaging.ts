@@ -367,7 +367,7 @@ export class FakeMessaging {
 
   /** Adds a connection (defaults: `whatsapp`, active, a fresh UUID id). Returns a copy of it. */
   addConnection(init: Partial<Connection> = {}): Connection {
-    const n = this.#nextId();
+    const n = this.#freshNumber(this.#connections, 'c0000000', 1_000_000);
     const at = this.#iso();
     const connection: Connection = {
       id: uuidFor('c0000000', 1_000_000 + n),
@@ -398,7 +398,7 @@ export class FakeMessaging {
 
   /** Adds a template (defaults: `whatsapp`, `en`, approved, no parameters). Returns a copy. */
   addTemplate(init: Partial<Template> = {}): Template {
-    const n = this.#nextId();
+    const n = this.#freshNumber(this.#templates, '7e000000', 1_000_000);
     const at = this.#iso();
     const template: Template = {
       id: uuidFor('7e000000', 1_000_000 + n),
@@ -434,10 +434,12 @@ export class FakeMessaging {
   /** Adds a message as if it had been sent earlier (for list and status tests). Returns a copy. */
   addMessage(init: Partial<Message> = {}): Message {
     const at = this.#iso();
+    // The fake's own first connection (custom connections replace the defaults).
+    const connection = this.#connections[0] ?? FAKE_CONNECTIONS[0]!;
     const message: Message = {
-      id: uuidFor('3e000000', this.#nextId()),
-      connection_id: FAKE_CONNECTIONS[0]!.id,
-      channel: 'whatsapp',
+      id: uuidFor('3e000000', this.#freshNumber(this.#messages, '3e000000', 0)),
+      connection_id: connection.id,
+      channel: connection.channel,
       to: '+919876543210',
       type: 'template',
       template: { name: 'welcome', language: 'en' },
@@ -637,7 +639,7 @@ export class FakeMessaging {
     if (this.#credits !== null) this.#credits -= 1;
     const at = this.#iso();
     const message: Message = {
-      id: uuidFor('3e000000', this.#nextId()),
+      id: uuidFor('3e000000', this.#freshNumber(this.#messages, '3e000000', 0)),
       connection_id: connection.id,
       channel: connection.channel,
       to: req.to,
@@ -709,6 +711,17 @@ export class FakeMessaging {
   #nextId(): number {
     this.#ids += 1;
     return this.#ids;
+  }
+
+  /**
+   * The next id number whose UUID (`prefix`, `base + n`) no item in `list` has yet: ids seeded
+   * through the options or `add*({ id })` are skipped, never reused.
+   */
+  #freshNumber(list: { id: string }[], prefix: string, base: number): number {
+    const taken = new Set(list.map((i) => i.id));
+    let n = this.#nextId();
+    while (taken.has(uuidFor(prefix, base + n))) n = this.#nextId();
+    return n;
   }
 
   #iso(): string {

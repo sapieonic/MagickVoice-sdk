@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { ConflictError, Page, PagePromise, ValidationError } from '../src/index.js';
+import { ConflictError, MagickVoiceConfigError, Page, PagePromise, ValidationError } from '../src/index.js';
 import type { MagickVoiceClient, SendMessageParams } from '../src/index.js';
 import { FAKE_CONNECTIONS, FAKE_IDENTITY, FAKE_TEMPLATES, FakeMagickVoice, FakeMessaging } from '../src/testing/index.js';
 import { caught } from './helpers/fetch.js';
@@ -248,5 +248,56 @@ describe('FakeMagickVoice: the replay window and a send s 429', () => {
     await expect(fake.messages.send(welcome)).rejects.toMatchObject({ code: 'rate_limited', retryAfter: 30 });
     await expect(fake.me()).rejects.toMatchObject({ code: 'rate_limited', retryAfter: null });
     await expect(fake.messages.send(welcome)).rejects.toMatchObject({ retryAfter: 2 });
+  });
+});
+
+describe('review fixes', () => {
+  it('a send never reuses an id seeded through the options or addMessage({ id })', async () => {
+    const seededId = '3e000000-0000-4000-8000-000000000001';
+    const m = new FakeMessaging({ messages: [{ ...new FakeMessaging().addMessage(), id: seededId }] });
+    m.addMessage({ id: '3e000000-0000-4000-8000-000000000002' });
+    const sent = m.send({ connection_id: BUSINESS, to: '+919876543210', template: { name: 'welcome', language: 'en' } });
+    expect(sent.ok && sent.value.id).toBe('3e000000-0000-4000-8000-000000000003');
+    expect(new Set(m.messages.map((x) => x.id)).size).toBe(3);
+    // The same through the in-memory client, and for added connections and templates.
+    const fake = new FakeMagickVoice({ messaging: { messages: [{ ...m.messages[0]!, id: seededId }] } });
+    expect((await fake.messages.send(welcome)).id).not.toBe(seededId);
+    const c = new FakeMessaging({ connections: [{ ...FAKE_CONNECTIONS[0]!, id: 'c0000000-0000-4000-8000-000001000001' }] });
+    expect(c.addConnection().id).toBe('c0000000-0000-4000-8000-000001000002');
+    const t = new FakeMessaging({ templates: [{ ...FAKE_TEMPLATES[0]!, id: '7e000000-0000-4000-8000-000001000001' }] });
+    expect(t.addTemplate().id).not.toBe('7e000000-0000-4000-8000-000001000001');
+  });
+
+  it('addMessage defaults to the fake s own first connection', () => {
+    const own = { ...FAKE_CONNECTIONS[1]!, id: 'c0000000-0000-4000-8000-0000000000aa' };
+    const m = new FakeMessaging({ connections: [own] });
+    expect(m.addMessage()).toMatchObject({ connection_id: own.id, channel: 'whatsapp_personal' });
+  });
+
+  it('FakeMagickVoice validates and hashes the body as JSON sends it (undefined fields dropped)', async () => {
+    const fake = new FakeMagickVoice();
+    const first = await fake.messages.send({ ...welcome, extra: undefined } as SendMessageParams, { idempotencyKey: 'u' });
+    const again = await fake.messages.send(welcome, { idempotencyKey: 'u' });
+    expect([again.id, again.idempotentReplayed]).toEqual([first.id, true]);
+    expect(fake.calls[0]!.body).toEqual(welcome);
+  });
+
+  it('a list filter that is not a string, number or boolean is refused before anything is sent', () => {
+    const fake = new FakeMagickVoice();
+    expect(() => fake.messages.list({ status: ['queued', 'sent'] } as never)).toThrow(MagickVoiceConfigError);
+    expect(() => fake.connections.list({ channel: { a: 1 } } as never)).toThrow(MagickVoiceConfigError);
+    expect(fake.calls).toHaveLength(0);
+  });
+
+  it('past the window the checks run first: an inactive connection is 422, not the original message', async () => {
+    let at = Date.parse('2026-03-01T00:00:00Z');
+    const fake = new FakeMagickVoice({ now: () => new Date(at) });
+    await fake.messages.send(welcome, { idempotencyKey: 'late' });
+    at += 24 * 60 * 60 * 1000;
+    fake.messaging.updateConnection(BUSINESS, { status: 'inactive' });
+    await expect(fake.messages.send(welcome, { idempotencyKey: 'late' })).rejects.toMatchObject({
+      code: 'validation_failed',
+      details: { reason: 'connection_inactive' },
+    });
   });
 });

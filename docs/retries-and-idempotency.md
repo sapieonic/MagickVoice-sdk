@@ -46,7 +46,8 @@ one) and `requestId`. On a replay, `requestId` is the replay's own `X-Request-Id
 error's envelope keeps the original request's `request_id`, but the SDK reports the header's, as
 for every error.
 
-Server rules (24 hours per API key; a send's key stays bound to its message after that):
+Server rules (24 hours per API key; a send's key stays bound to its message after that, while
+the send still passes its checks):
 
 - A POST without a valid key (1 to 255 printable ASCII characters) is refused with
   `400 invalid_request`. The client always sends one, and checks a key you pass before sending.
@@ -66,8 +67,10 @@ Server rules (24 hours per API key; a send's key stays bound to its message afte
   and resending with the same key sends.
 - After the 24 hours the stored answer is gone, but a key used for `messages.send` stays bound
   to its message at the messaging service: the same key and body later is the original message
-  (201, `idempotentReplayed: true`), sent and charged once. Another body with that key after the
-  window is a new message.
+  (201, `idempotentReplayed: true`), sent and charged once, **provided the send still passes its
+  checks**. They run again first (connection, capabilities, template, variables, a credit), so
+  a connection gone inactive or a template no longer approved is refused as any send would be.
+  Another body with that key after the window is a new message.
 - A 429 on `messages.send` always carries `Retry-After` (30 seconds when the messaging service
   gave none); the client waits exactly that long, within its 60-second cap.
 

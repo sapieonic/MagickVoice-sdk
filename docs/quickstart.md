@@ -61,7 +61,7 @@ const message = await mv.messages.send(
   {
     connection_id: connection.id,
     to: '+919876543210',
-    template: { name: 'payment_reminder', language: 'en', variables: { customer_name: 'Asha', amount: '1,250' } },
+    template: { name: 'payment_reminder', language: 'en', variables: { customer_name: 'Asha', amount: '1,250', 'button.0.1': 'inv-123' } },
   },
   { idempotencyKey: `reminder-${reminder.id}` },
 );

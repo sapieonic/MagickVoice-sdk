@@ -533,3 +533,12 @@ describe('a send s scripted 429 always carries Retry-After', () => {
     expect(delays).toEqual([4000]);
   });
 });
+
+describe('list params', () => {
+  it('a filter that is not a string, number or boolean is MagickVoiceConfigError, nothing sent', () => {
+    expect(() => mv.messages.list({ status: ['queued', 'sent'] } as never)).toThrow(MagickVoiceConfigError);
+    expect(() => mv.templates.list({ language: { en: true } } as never)).toThrow(MagickVoiceConfigError);
+    expect(() => mv.connections.list({ channel: undefined, limit: 5 })).not.toThrow();
+    expect(server.requests).toHaveLength(0);
+  });
+});

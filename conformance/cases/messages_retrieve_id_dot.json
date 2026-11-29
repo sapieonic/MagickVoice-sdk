@@ -1,0 +1,13 @@
+{
+  "name": "messages_retrieve_id_dot",
+  "description": "A message retrieve refuses the id \".\" before sending (it would reach the list route).",
+  "request": {
+    "method": "retrieve_message",
+    "id": "."
+  },
+  "server": [],
+  "expect": {
+    "config_error": true
+  },
+  "expect_attempts": 0
+}

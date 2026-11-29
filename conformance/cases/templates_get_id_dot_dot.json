@@ -1,0 +1,13 @@
+{
+  "name": "templates_get_id_dot_dot",
+  "description": "A template get refuses the id \"..\" before sending (it would reach the v1 root).",
+  "request": {
+    "method": "get_template",
+    "id": ".."
+  },
+  "server": [],
+  "expect": {
+    "config_error": true
+  },
+  "expect_attempts": 0
+}

@@ -102,6 +102,24 @@ describe('connections', () => {
     expect(() => mv.connections.list('x' as never)).toThrow(MagickVoiceConfigError);
     expect(server.requests).toHaveLength(1);
   });
+
+  it('every get refuses "." and ".." before sending (the URL parser would collapse them onto another route)', async () => {
+    for (const id of ['.', '..']) {
+      for (const get of [
+        () => mv.connections.get(id),
+        () => mv.templates.get(id),
+        () => mv.messages.retrieve(id),
+      ]) {
+        const err = await caught<MagickVoiceConfigError>(get());
+        expect(err).toBeInstanceOf(MagickVoiceConfigError);
+        expect(err.message).toMatch(/must not be "\." or "\.\."/);
+      }
+    }
+    // Dots inside an id are still one encoded segment.
+    await expect(mv.connections.get('...')).rejects.toBeInstanceOf(NotFoundError);
+    await expect(mv.connections.get('.x')).rejects.toBeInstanceOf(NotFoundError);
+    expect(server.requests.map((r) => r.path)).toEqual(['/integrations/v1/connections/...', '/integrations/v1/connections/.x']);
+  });
 });
 
 describe('templates', () => {

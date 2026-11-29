@@ -131,6 +131,17 @@
         {
           "type": "object",
           "additionalProperties": false,
+          "required": ["config_error"],
+          "properties": {
+            "config_error": {
+              "const": true,
+              "description": "The SDK refuses the call's arguments before sending anything, with its configuration error (MagickVoiceConfigError in every SDK; not a MagickVoiceError, no code or status). Pair it with expect_attempts: 0."
+            }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
           "required": ["error"],
           "properties": {
             "error": {

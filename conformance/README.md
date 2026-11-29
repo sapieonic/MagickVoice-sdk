@@ -41,6 +41,7 @@ behaviour change in one SDK lands with a case here, and every SDK passes it befo
 | `server` | One response or a list. Each is `{ status (default 200), headers, body (JSON) or raw_body (text), delay_ms, stall_body_ms, reset, skip_auth }`. `reset: true` destroys the connection without answering; `stall_body_ms` sends status and headers at once and holds the body; `skip_auth: true` serves the response even to a key the fake does not accept. `{ error_code }` alone is the fake's own scripted error for that code (`enqueueError(code)`: the code's status, an `x-request-id`, the envelope; a `rate_limited` a send takes gets `Retry-After: 30`). |
 | `expect.result` | The call succeeds; the returned body deep-equals this (a list: every item of every page, in order). `request_id`, when present, is the request id the SDK exposes with the result (a list: the first page's). `idempotent_replayed`, when present (a send), is whether the SDK reports the answer as a stored replay (`Idempotent-Replayed: true`). |
 | `expect.error` | The call fails with exactly this: `class` (the most specific class name), `code`, `status` (null when no response arrived), `retryable`. `retry_after`, `request_id`, `details` are checked only when present. |
+| `expect.config_error` | `true`: the SDK refuses the call's arguments before sending anything, with its configuration error (`MagickVoiceConfigError` in every SDK: not a `MagickVoiceError`, so no code or status). Paired with `expect_attempts: 0`. |
 | `expect_attempts` | Exactly this many HTTP requests reached the server. |
 | `expect_request_lines` | Exactly these requests reached the server, in order: `method`, `path` (below the base URL, as sent: percent-encoding kept) and `query` (name to value). |
 | `expect_delays_ms` | Exactly these waits between attempts, in order. |
@@ -131,7 +132,7 @@ request-schema 400s with `details.fields` (and a 400 that takes no key); each 42
 `details.reason` with its `details.field` (eight from the fake's own rules,
 `rejected_by_provider` scripted) and a stored 422 replayed; 403 `capability_disabled` for each
 capability, after the 404 and before `connection_inactive`; credits checked last; a stored 404
-replayed and holding its key; a get's id percent-encoded as one path segment.
+replayed and holding its key; a get's id percent-encoded as one path segment, and the ids `.`, `..` and `""` refused before sending on every get (the URL parser collapses a `.` or `..` segment, encoded or not, onto another route).
 
 `me` success and the headers sent; every v1 code in the contract table (class, status,
 retryable); `idempotency_key_reused` on 422; `details` and the envelope's `request_id` fallback;

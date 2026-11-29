@@ -70,6 +70,11 @@ function idPath(collection: string, id: string, method: string): string {
   if (typeof id !== 'string' || id === '') {
     throw new MagickVoiceConfigError(`${method}(id): id must be a non-empty string.`);
   }
+  // encodeURIComponent leaves dots alone, and the URL parser collapses a "." or ".." segment
+  // (encoded or not), so these would reach another route (the list, or the v1 root).
+  if (id === '.' || id === '..') {
+    throw new MagickVoiceConfigError(`${method}(id): id must not be "." or "..".`);
+  }
   return `${V1}/${collection}/${encodeURIComponent(id)}`;
 }
 

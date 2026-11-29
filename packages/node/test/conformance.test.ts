@@ -3,7 +3,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { MagickVoice, MagickVoiceError } from '../src/index.js';
+import { MagickVoice, MagickVoiceConfigError, MagickVoiceError } from '../src/index.js';
 import type { Me, PagePromise, RequestOptions, SendMessageParams } from '../src/index.js';
 import { FAKE_API_KEY, FAKE_IDENTITY, startFakeServer } from '../src/testing/index.js';
 import type { FakeServer, RecordedRequest, ScriptedResponse } from '../src/testing/index.js';
@@ -54,6 +54,7 @@ interface ConformanceCase {
   server: CaseResponse | CaseResponse[];
   expect:
     | { result: unknown; request_id?: string | null; idempotent_replayed?: boolean }
+    | { config_error: true }
     | {
         error: {
           class: string;
@@ -248,6 +249,10 @@ describe('conformance', () => {
       expect(result!.data).toEqual(c.expect.result);
       if (c.expect.request_id !== undefined) expect(result!.requestId).toBe(c.expect.request_id);
       if (c.expect.idempotent_replayed !== undefined) expect(result!.idempotentReplayed).toBe(c.expect.idempotent_replayed);
+    } else if ('config_error' in c.expect) {
+      expect(result, 'expected a config error, got a result').toBeUndefined();
+      expect(error).toBeInstanceOf(MagickVoiceConfigError);
+      expect(error).not.toBeInstanceOf(MagickVoiceError);
     } else {
       const want = c.expect.error;
       expect(result, 'expected an error, got a result').toBeUndefined();

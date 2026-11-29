@@ -242,9 +242,12 @@
         "reset": { "type": "boolean", "description": "Destroy the connection instead of answering." },
         "stall_body_ms": { "type": "integer", "minimum": 0, "description": "Send status and headers at once, then hold the body this long." },
         "skip_auth": { "type": "boolean", "description": "Serve this even when the request's key is not accepted (by default the fake checks the key first)." },
-        "error_code": { "type": "string", "description": "Instead of status, headers and body: the fake's own scripted error for this code (enqueueError with its defaults: the code's status, an x-request-id, the envelope; a rate_limited taken by a send gets Retry-After: 30)." }
+        "error_code": { "type": "string", "description": "Alone (no other field may be given with it): the fake's own scripted error for this code (enqueueError with its defaults: the code's status, an x-request-id, the envelope; a rate_limited taken by a send gets Retry-After: 30)." }
       },
-      "not": { "required": ["body", "raw_body"] }
+      "not": { "required": ["body", "raw_body"] },
+      "dependentSchemas": {
+        "error_code": { "propertyNames": { "const": "error_code" } }
+      }
     }
   }
 }

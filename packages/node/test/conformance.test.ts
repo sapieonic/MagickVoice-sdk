@@ -191,6 +191,14 @@ describe('conformance case files', () => {
     expect(cases.length).toBeGreaterThanOrEqual(30);
   });
 
+  it('a server step with error_code takes no other field (the runner would drop it)', () => {
+    const base = { name: 'x', description: 'x', request: { method: 'me' }, expect: { result: {} } };
+    expect(validate({ ...base, server: { error_code: 'rate_limited' } })).toBe(true);
+    for (const extra of [{ status: 503 }, { headers: { 'retry-after': '3' } }, { delay_ms: 10 }, { reset: true }, { skip_auth: true }]) {
+      expect(validate({ ...base, server: [{ error_code: 'rate_limited', ...extra }] }), JSON.stringify(extra)).toBe(false);
+    }
+  });
+
   it.each(cases)('$file matches case.schema.json and its name', ({ file, data }) => {
     const valid = validate(data);
     expect(validate.errors ?? [], file).toEqual([]);
@@ -209,8 +217,9 @@ describe('conformance', () => {
     server.setIdentity(identity);
     const steps = Array.isArray(c.server) ? c.server : [c.server];
     for (const step of steps) {
-      if (step.error_code !== undefined) server.enqueueError(step.error_code);
-      else server.enqueue(toScripted(step));
+      if (step.error_code === undefined) server.enqueue(toScripted(step));
+      else if (Object.keys(step).length !== 1) throw new Error(`${c.name}: a step with error_code takes no other field`);
+      else server.enqueueError(step.error_code);
     }
 
     const delays: number[] = [];

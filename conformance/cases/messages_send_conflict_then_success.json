@@ -1,0 +1,71 @@
+{
+  "name": "messages_send_conflict_then_success",
+  "description": "A 409 conflict (the same key still in flight) is retried with the same key and body, then the send succeeds.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+919876543210",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en",
+        "variables": {
+          "customer_name": "Asha",
+          "amount": "1,250",
+          "button.0.1": "inv-9"
+        }
+      }
+    }
+  },
+  "server": [
+    {
+      "status": 409,
+      "headers": {
+        "x-request-id": "req_cf"
+      },
+      "body": {
+        "error": {
+          "code": "conflict",
+          "message": "Example conflict.",
+          "request_id": "req_cf"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "id": "3e000000-0000-4000-8000-000000000001",
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "channel": "whatsapp",
+      "to": "+919876543210",
+      "type": "template",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en"
+      },
+      "status": "queued",
+      "failure": null,
+      "created_at": "2026-01-02T00:00:00.000Z",
+      "updated_at": "2026-01-02T00:00:00.000Z",
+      "sent_at": null,
+      "delivered_at": null,
+      "read_at": null,
+      "failed_at": null
+    },
+    "idempotent_replayed": false
+  },
+  "expect_attempts": 2,
+  "expect_delays_ms": [
+    250
+  ],
+  "expect_requests": {
+    "present": [
+      "idempotency-key"
+    ],
+    "same_across_attempts": [
+      "idempotency-key"
+    ],
+    "body_same_across_attempts": true,
+    "authorized": true
+  }
+}

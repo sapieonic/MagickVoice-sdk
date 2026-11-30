@@ -1,0 +1,20 @@
+{
+  "name": "messages_list_bad_limit",
+  "description": "A limit out of 1 to 100 is the API's 400 invalid_request: ValidationError, not retried.",
+  "request": {
+    "method": "list_messages",
+    "params": {
+      "limit": 0
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "invalid_request",
+      "status": 400,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 1
+}

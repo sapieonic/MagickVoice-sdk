@@ -1,0 +1,56 @@
+{
+  "name": "templates_get",
+  "description": "templates.get answers the Template with its parameters (each with the variable to send).",
+  "request": {
+    "method": "get_template",
+    "id": "7e000000-0000-4000-8000-000000000001"
+  },
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "7e000000-0000-4000-8000-000000000001",
+      "channel": "whatsapp",
+      "name": "payment_reminder",
+      "language": "en",
+      "category": "utility",
+      "status": "approved",
+      "header_format": null,
+      "requires_media_header": false,
+      "parameters": [
+        {
+          "component": "body",
+          "type": "text",
+          "position": null,
+          "name": "customer_name",
+          "example": "Asha",
+          "variable": "customer_name",
+          "button_index": null,
+          "button_sub_type": null
+        },
+        {
+          "component": "body",
+          "type": "text",
+          "position": null,
+          "name": "amount",
+          "example": "1,250",
+          "variable": "amount",
+          "button_index": null,
+          "button_sub_type": null
+        },
+        {
+          "component": "button",
+          "type": "text",
+          "position": 1,
+          "name": null,
+          "example": "inv-123",
+          "variable": "button.0.1",
+          "button_index": 0,
+          "button_sub_type": "url"
+        }
+      ],
+      "created_at": "2026-01-01T00:00:01.000Z",
+      "updated_at": "2026-01-01T00:00:01.000Z"
+    }
+  },
+  "expect_attempts": 1
+}

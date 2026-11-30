@@ -53,5 +53,22 @@ The constructor checks the key's shape (`mvk_live_` and 40 lowercase hex charact
 available yet and are refused with a message saying so. The key never appears in error messages,
 `toString()`, `JSON.stringify()` or `util.inspect()` of the client.
 
-Next: [errors](errors.md), [retries and idempotency](retries-and-idempotency.md),
+## Send a WhatsApp message
+
+```ts
+const [connection] = (await mv.connections.list({ channel: 'whatsapp' })).data;
+const message = await mv.messages.send(
+  {
+    connection_id: connection.id,
+    to: '+919876543210',
+    template: { name: 'payment_reminder', language: 'en', variables: { customer_name: 'Asha', amount: '1,250', 'button.0.1': 'inv-123' } },
+  },
+  { idempotencyKey: `reminder-${reminder.id}` },
+);
+const latest = await mv.messages.retrieve(message.id); // queued, sent, delivered, read or failed
+```
+
+See [messaging](messaging.md).
+
+Next: [messaging](messaging.md), [errors](errors.md), [retries and idempotency](retries-and-idempotency.md),
 [testing with the fake](testing.md).

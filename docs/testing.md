@@ -18,11 +18,37 @@ await expect(connect(fake)).rejects.toMatchObject({ code: 'rate_limited' });
 expect(fake.calls).toEqual([{ method: 'me', options: undefined }]);
 ```
 
-- `failNext(code | error, { status?, message?, retryAfter?, requestId?, details? })` queues an
-  error for the next call; it is built exactly as the real client would build it (same class,
-  status and `retryable`). The fake does not retry: a queued error is the final outcome.
-- `calls`, `setIdentity(me)`, `reset()`.
-- `new FakeMagickVoice({ apiKey })` checks the key with the real rules.
+- `failNext(code | error, { status?, message?, retryAfter?, requestId?, details?, method? })`
+  queues an error for the next call (with `method`, e.g. `'messages.send'`, for the next call of
+  that method only); it is built exactly as the real client would build it (same class, status
+  and `retryable`). As on the fake server, a call takes it only after its scope and body checks:
+  a call refused with 403 `permission_denied` or a 400 leaves it queued. The fake does not
+  retry: a queued error is the final outcome. On
+  `messages.send` it is the endpoint's answer, as a queued response is on the fake server: it
+  is taken only by a send that holds its `Idempotency-Key` claim (a replay never takes one), and
+  it is stored and replayed under that key like any answer, unless it is a 402, 409, 429, 5xx
+  or connection error, which release the key.
+- `calls` (`{ method, options, id?, params?, body?, idempotencyKey? }`; a list records one call
+  per page), `setIdentity(me)`, `reset()`.
+- `new FakeMagickVoice({ apiKey })` checks the key with the real rules. Idempotency keys are
+  per API key (this one, else `FAKE_API_KEY`), in the same store type the fake server uses.
+
+Messaging answers from `fake.messaging`, a `FakeMessaging` (below), under the API's rules: the
+scopes and capabilities of `identity`, the 400 body checks, 404, 402 and the 422 reasons (in the
+API's order, below), and idempotency (the
+same key and body again resolves to the first answer with `idempotentReplayed: true`; the same
+key with another body is `ConflictError` `idempotency_key_reused`):
+
+```ts
+const fake = new FakeMagickVoice({ now: () => new Date('2026-02-01T10:00:00Z') });
+const sent = await sendReminder(fake, reminder);          // your code, typed MagickVoiceClient
+expect(fake.messaging.messages).toHaveLength(1);
+fake.messaging.setMessageStatus(sent.id, 'delivered');
+await expect(fake.messages.retrieve(sent.id)).resolves.toMatchObject({ status: 'delivered' });
+
+fake.failNext('validation_failed', { method: 'messages.send', details: { reason: 'rejected_by_provider' } });
+fake.messaging.setCredits(0);                              // the send after that is 402
+```
 
 ## Over HTTP: `startFakeServer()`
 
@@ -44,7 +70,8 @@ server.enqueueError('rate_limited', { retryAfter: 2 });
 
 await mv.me();
 server.requests;   // what arrived: method, path, query, headers (lower-case), body
-server.reset();    // clear queue, requests, idempotency store
+server.messaging;  // connections, templates, messages, credits (see below)
+server.reset();    // clear queue, requests, idempotency store; messaging back to its start
 await server.close();
 ```
 
@@ -66,12 +93,15 @@ The fake checks what the API checks, in the same order:
 
    Like the API, the fake stores every answer except 402, 409, 429 and 5xx (and a `reset`): for
    those the claim is released and a retry with the same key runs again (takes the next queued
-   response, or the route). Keys are per API key, kept for `idempotencyTtlMs`.
+   response, or the route). Keys are per API key, kept for `idempotencyTtlMs` by the fake's
+   clock (`now`); a send stays bound to its message after that, provided it still passes its
+   checks (below).
 
 Routes, when nothing is queued:
 
 - `GET /integrations/v1/me`: answers `identity` (default `FAKE_IDENTITY` with the key's prefix;
   `setIdentity` takes a value or a function of the key).
+- The messaging routes, from `messaging` (above).
 - Test-only (`testRoutes`, default on): `GET /integrations/v1/_test/items?cursor=&limit=` (a cursor
   list over `items`) and `POST /integrations/v1/_test/echo` (echoes the body and
   `Idempotency-Key`; a body that is not JSON is 400).
@@ -92,11 +122,141 @@ does). That is deliberate, a hook for testing a client's fallback to the envelop
 Safety limits (the fake may run inside a shared e2e simulator):
 
 - `requests` records `authorization` redacted (`Bearer mvk_live_012345...4567`) plus
-  `authorized: boolean`; never the key. It keeps the latest `maxRecordedRequests` (1000).
+  `authorized: boolean`; never the key. The key is also cut (`[redacted]`) from every other
+  header, the path, the query and the body of the record, wherever a caller put it. It keeps
+  the latest `maxRecordedRequests` (1000).
 - A body over `maxBodyBytes` (1 MiB) gets 413 and is not kept.
 - The idempotency store keeps at most `maxIdempotencyKeys` (1000) for `idempotencyTtlMs` (24 h).
 - `FAKE_IDENTITY` is deeply frozen; `/me` and `FakeMagickVoice` answer fresh copies.
 - `startFakeServer({ host: '::1' })` gives `http://[::1]:<port>`.
+
+## Messaging state: `FakeMessaging`
+
+Both fakes keep their connections, templates, messages and credits in a `FakeMessaging`
+(`fake.messaging`, `server.messaging`; `createFakeHandler(...).messaging`). Options, on
+`new FakeMagickVoice({ messaging })`, `startFakeServer({ messaging })` or `new FakeMessaging()`:
+`connections`, `templates`, `messages` (replace the defaults) and `credits` (sends left before
+402; default `null`, unlimited). The clock is the fake's own `now` (a top-level option of both
+fakes, one clock for timestamps and the 24 h window); only `new FakeMessaging({ now })` takes
+it directly.
+`reset()` returns to that start and restarts the ids, so a test run repeats exactly.
+
+The defaults (deeply frozen; ids are UUIDs, as `connection_id` must be):
+
+| `FAKE_CONNECTIONS` | id | |
+|---|---|---|
+| `whatsapp`, active | `c0000000-0000-4000-8000-000000000001` | sends templates |
+| `whatsapp_personal`, active | `c0000000-0000-4000-8000-000000000002` | sends free text |
+| `whatsapp`, inactive | `c0000000-0000-4000-8000-000000000003` | 422 `connection_inactive` |
+
+| `FAKE_TEMPLATES` (all `en`) | status | `variables` |
+|---|---|---|
+| `payment_reminder` | approved | `customer_name`, `amount`, `button.0.1` (url button) |
+| `welcome` | approved | none |
+| `order_update` | approved | an image header: needs `components` (`variables` is 422 `components_required`); body `1` |
+| `festive_offer` | pending | 422 `template_not_approved` |
+
+Scripting:
+
+- `addConnection(partial)`, `updateConnection(id, patch)`, `removeConnection(id)`; the same for
+  templates (`addTemplate`, `updateTemplate`, `removeTemplate`); `addMessage(partial)` seeds a
+  message as if sent earlier. Each returns a copy; an unknown id throws.
+- `setMessageStatus(id, status, { failure?, at? })` moves a message as the provider's callbacks
+  would: `queued` -> `sent` -> `delivered` -> `read` (skipped steps get their timestamps), or
+  `failed` from `queued` or `sent` with `failure` (a code such as `'outside_service_window'`,
+  or `{ code, message }`; default `unknown`). Status only moves forward; any other move throws.
+- `setCredits(n | null)`; each accepted send uses one.
+- Reading: `connections`, `templates`, `messages` (in the order created), `getMessage(id)`,
+  `lastMessage()`, `credits`. Every read is a copy.
+
+A send is checked in the API's order (the spec's `sendMessage` description): the key's scope (403 `permission_denied`, `details.required_scope`); the body (400
+`invalid_request` with `details.fields`, the failing field paths as the API's schema reports
+them, `(body)` for the body itself or an unknown field, never the values: a JSON object with only
+`connection_id`, `to`, `template`, `text`; a UUID `connection_id`; E.164 `to`; exactly one of
+`template` or `text`; not both `variables` and `components`). Neither of these takes the
+`Idempotency-Key`, so neither is stored. Then the key's rules (missing: 400; a stored replay;
+409 `idempotency_key_reused` / `conflict`); then the connection (404 `not_found`); the
+capabilities `messaging` and the channel's (`messaging.whatsapp`, `messaging.whatsapp_personal`)
+from the identity's `capabilities`, where only an explicit `false` turns one off (403
+`capability_disabled`, `details.capability`); 422 `connection_inactive`; the channel (422
+`text_not_supported`, `details.field` `text`; `template_not_supported`, `template`); the
+template by name and language (422 `template_not_found`, `template_not_approved`, `template`);
+with `variables`, the parameters (422 `components_required`, `template.components`;
+`missing_variables`, `unknown_variables`, `template.variables`, with `details.variables`
+naming keys, never values); and **credits last** (402). Every answer after the claim (404, 403
+`capability_disabled`, 422, 201) is stored and replayed under its key, except 402, which
+releases it.
+`components` are checked for shape only. An accepted send is 201 with a `queued` message.
+`rejected_by_provider` is never produced by the fake on its own: script it.
+
+## The fake server's messaging routes
+
+`startFakeServer()` and `createFakeHandler()` serve, from `messaging`:
+
+- `GET /integrations/v1/connections` (`channel`), `GET /integrations/v1/connections/{id}`;
+- `GET /integrations/v1/templates` (`language`, `status`), `GET /integrations/v1/templates/{id}`;
+- `POST /integrations/v1/messages` (201), `GET /integrations/v1/messages` (`connection_id`,
+  `status`, `to`), `GET /integrations/v1/messages/{id}`.
+
+`to` on `GET /messages` accepts the `+` sent as `%2B` or as a literal `+` (which a query string
+decodes to a space), as the API does. Lists take `cursor` and `limit` (1 to 100; blank is the default 25, and `1.0` reads as 1, as
+the API coerces it), answer newest first by (`created_at`, `id`), and page by keyset as the API
+does: the cursor (opaque; base64url JSON of the last served row's key) means "after this row",
+so a message sent between pages is neither repeated nor skipped. They refuse an
+unknown query parameter or a bad value with 400. Reads need `messaging.read` and sends
+`messaging.send` in the identity's `scopes` (else 403 `permission_denied`). An unknown id is 404.
+
+Refusals the state does not produce (a 5xx, a 429, `rejected_by_provider`) are scripted per
+route with `method` and `path`:
+
+```ts
+server.enqueueError('validation_failed', {
+  method: 'POST',
+  path: '/integrations/v1/messages',
+  details: { reason: 'rejected_by_provider' },
+});
+server.enqueueError('rate_limited', { method: 'GET', path: '/integrations/v1/templates', retryAfter: 2 });
+```
+
+A queued response for `POST /messages` is taken only by a body that passes the 400 checks, and
+goes through the `Idempotency-Key` rules like the route's own answer.
+
+Scripting what the messaging service would answer to a send, as the API reports it:
+
+- **A 429**: `enqueueError('rate_limited')` without `retryAfter` carries `Retry-After: 30` when a
+  send takes it (`SEND_RETRY_AFTER_SECONDS`), because the API's 429 on a send always carries one
+  (the service's value, else 30). On any other route it has none, so the client's backoff
+  applies. `FakeMagickVoice.failNext('rate_limited')` does the same for `messages.send`.
+  `enqueue({ status: 429, ... })` sends exactly the headers you give.
+- **A 409 from the service** (a personal number not linked) is 422 `validation_failed`
+  `connection_inactive` to the client, never `conflict` (which means "the same key is still in
+  flight" and is retried): script `enqueueError('validation_failed', { method: 'POST', path:
+  '/integrations/v1/messages', details: { reason: 'connection_inactive' } })`, or mark the
+  connection inactive. `enqueueError('conflict')` stays the API's own in-flight 409.
+- **A failed read** (a list or get the messaging service could not answer) reaches the client
+  only as 429 (always with `Retry-After`), 500 or 503: script one of those on a GET, never a
+  409 or 404 for service trouble (the API maps a service 409 on a read to 503).
+
+### The 24 h window, and after it
+
+The idempotency store keeps an answer for 24 hours (the fake server's `idempotencyTtlMs`) by the
+fake's clock (`now`, on both fakes; `FakeMagickVoice` always uses 24 hours), so a test moves past it by moving the clock. After it, the key is free again,
+but a send stays bound to its message, as at the API (the messaging service de-duplicates on a
+key derived from the API key, the `Idempotency-Key` and the request, which never expires):
+
+- the same key **and body**: the send's checks run again first, in the order above (404,
+  403 `capability_disabled`, the 422s, then the credit, which is reserved, so with none left it
+  is 402). Only if it passes them is it 201 with the original message as it is now and
+  `Idempotent-Replayed: true`, nothing sent and no credit used;
+- the same key with **another body**: a new send.
+
+```ts
+let now = Date.parse('2026-02-01T10:00:00Z');
+const server = await startFakeServer({ now: () => new Date(now) });
+const first = await mv.messages.send(body, { idempotencyKey: 'k' });
+now += 24 * 60 * 60 * 1000 + 1;
+const later = await mv.messages.send(body, { idempotencyKey: 'k' }); // later.id === first.id, replayed
+```
 
 ## Embedding: `createFakeHandler()`
 

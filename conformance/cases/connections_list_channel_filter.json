@@ -1,0 +1,34 @@
+{
+  "name": "connections_list_channel_filter",
+  "description": "connections.list sends channel as a query parameter; the fake filters on it.",
+  "request": {
+    "method": "list_connections",
+    "params": {
+      "channel": "whatsapp_personal"
+    }
+  },
+  "server": [],
+  "expect": {
+    "result": [
+      {
+        "id": "c0000000-0000-4000-8000-000000000002",
+        "channel": "whatsapp_personal",
+        "name": "Fake personal WhatsApp",
+        "status": "active",
+        "phone_number": "+919800000002",
+        "created_at": "2026-01-01T00:00:02.000Z",
+        "updated_at": "2026-01-01T00:00:02.000Z"
+      }
+    ]
+  },
+  "expect_attempts": 1,
+  "expect_request_lines": [
+    {
+      "method": "GET",
+      "path": "/integrations/v1/connections",
+      "query": {
+        "channel": "whatsapp_personal"
+      }
+    }
+  ]
+}

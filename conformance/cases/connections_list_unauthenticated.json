@@ -1,0 +1,23 @@
+{
+  "name": "connections_list_unauthenticated",
+  "description": "A key the fake does not accept is 401 on a messaging route too: AuthenticationError, one attempt.",
+  "request": {
+    "method": "list_connections"
+  },
+  "client_options": {
+    "api_key": "mvk_live_ffffffffffffffffffffffffffffffffffffffff"
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "AuthenticationError",
+      "code": "unauthenticated",
+      "status": 401,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 1,
+  "expect_requests": {
+    "authorized": false
+  }
+}

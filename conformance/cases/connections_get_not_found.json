@@ -1,0 +1,20 @@
+{
+  "name": "connections_get_not_found",
+  "description": "An id that is not the account's is 404 not_found: NotFoundError, not retried.",
+  "request": {
+    "method": "get_connection",
+    "id": "c0000000-0000-4000-8000-00000000ffff"
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "NotFoundError",
+      "code": "not_found",
+      "status": 404,
+      "retryable": false,
+      "request_id": "req_fake_000001"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

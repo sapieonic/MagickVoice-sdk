@@ -1,0 +1,89 @@
+{
+  "name": "messages_send_rate_limited_exhausted",
+  "description": "A 429 on every attempt: RateLimitError with retry_after once retries run out.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+919876543210",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en",
+        "variables": {
+          "customer_name": "Asha",
+          "amount": "1,250",
+          "button.0.1": "inv-9"
+        }
+      }
+    }
+  },
+  "server": [
+    {
+      "status": 429,
+      "headers": {
+        "x-request-id": "req_rl0",
+        "retry-after": "1"
+      },
+      "body": {
+        "error": {
+          "code": "rate_limited",
+          "message": "Example rate_limited.",
+          "request_id": "req_rl0"
+        }
+      }
+    },
+    {
+      "status": 429,
+      "headers": {
+        "x-request-id": "req_rl1",
+        "retry-after": "1"
+      },
+      "body": {
+        "error": {
+          "code": "rate_limited",
+          "message": "Example rate_limited.",
+          "request_id": "req_rl1"
+        }
+      }
+    },
+    {
+      "status": 429,
+      "headers": {
+        "x-request-id": "req_rl2",
+        "retry-after": "1"
+      },
+      "body": {
+        "error": {
+          "code": "rate_limited",
+          "message": "Example rate_limited.",
+          "request_id": "req_rl2"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "RateLimitError",
+      "code": "rate_limited",
+      "status": 429,
+      "retryable": true,
+      "retry_after": 1,
+      "request_id": "req_rl2"
+    }
+  },
+  "expect_attempts": 3,
+  "expect_delays_ms": [
+    1000,
+    1000
+  ],
+  "expect_requests": {
+    "present": [
+      "idempotency-key"
+    ],
+    "same_across_attempts": [
+      "idempotency-key"
+    ],
+    "body_same_across_attempts": true,
+    "authorized": true
+  }
+}

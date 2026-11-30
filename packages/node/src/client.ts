@@ -1,8 +1,11 @@
 import { randomUUID } from 'node:crypto';
-import { APIConnectionError, APIError, APITimeoutError, MagickVoiceConfigError, MagickVoiceError, errorFromResponse } from './errors.js';
+import { APIConnectionError, APITimeoutError, MagickVoiceConfigError, MagickVoiceError, errorFromResponse } from './errors.js';
+import { isListResponse, isObject, unexpectedBody, unexpectedResponse, withRequestId } from './internal.js';
 import { Page, PagePromise, repeatedCursor } from './pagination.js';
+import { Connections, Messages, Templates } from './resources.js';
+import type { ConnectionsResource, MessagesResource, TemplatesResource } from './resources.js';
 import { abortableSleep, parseRetryAfter, retryDelayMs } from './retry.js';
-import type { ListResponse, Me, RequestOptions, WithRequestId } from './types.js';
+import type { Me, RequestOptions, WithRequestId } from './types.js';
 import { VERSION } from './version.js';
 
 export const DEFAULT_BASE_URL = 'https://api.magickvoice.com';
@@ -32,6 +35,9 @@ export interface ClientOptions {
 /** What callers depend on; `MagickVoice` and the testing `FakeMagickVoice` both implement it. */
 export interface MagickVoiceClient {
   me(options?: RequestOptions): Promise<WithRequestId<Me>>;
+  readonly connections: ConnectionsResource;
+  readonly templates: TemplatesResource;
+  readonly messages: MessagesResource;
 }
 
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
@@ -50,6 +56,10 @@ export interface RawResponse<T> {
   status: number;
   headers: Headers;
   requestId: string | null;
+  /** The `Idempotency-Key` the call sent (the caller's, or one generated for a POST), else null. */
+  idempotencyKey: string | null;
+  /** Whether the response was a stored replay (`Idempotent-Replayed: true`). */
+  idempotentReplayed: boolean;
 }
 
 /**
@@ -58,12 +68,23 @@ export interface RawResponse<T> {
  * ```ts
  * const mv = new MagickVoice(process.env.MAGICKVOICE_API_KEY);
  * const me = await mv.me();
+ * for await (const c of mv.connections.list({ channel: 'whatsapp' })) console.log(c.id);
+ * const msg = await mv.messages.send(
+ *   { connection_id, to: '+919876543210', template: { name: 'payment_reminder', language: 'en', variables } },
+ *   { idempotencyKey: `reminder-${reminder.id}` },
+ * );
  * ```
  */
 export class MagickVoice implements MagickVoiceClient {
   readonly baseUrl: string;
   readonly timeoutMs: number;
   readonly maxRetries: number;
+  /** The account's messaging connections: `list`, `get`. */
+  readonly connections: ConnectionsResource;
+  /** The account's message templates: `list`, `get`. */
+  readonly templates: TemplatesResource;
+  /** `send`, `retrieve`, `list`. */
+  readonly messages: MessagesResource;
   readonly #apiKey: string;
   readonly #fetch: typeof fetch;
   readonly #sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -85,6 +106,9 @@ export class MagickVoice implements MagickVoiceClient {
     this.#fetch = fetchImpl;
     this.#sleep = options.sleep ?? abortableSleep;
     this.#random = options.random ?? Math.random;
+    this.connections = new Connections(this);
+    this.templates = new Templates(this);
+    this.messages = new Messages(this);
   }
 
   /** Who this integration key is: integration, key, scopes, account, tenant and capabilities. */
@@ -126,7 +150,12 @@ export class MagickVoice implements MagickVoiceClient {
     for (let retryIndex = 0; ; retryIndex++) {
       if (options.signal?.aborted) throw options.signal.reason;
       try {
-        return await this.#attempt<T>(req.method, url, headers, body, timeoutMs, options.signal);
+        const res = await this.#attempt<T>(req.method, url, headers, body, timeoutMs, options.signal);
+        return {
+          ...res,
+          idempotencyKey: idempotencyKey ?? null,
+          idempotentReplayed: res.headers.get('idempotent-replayed') === 'true',
+        };
       } catch (err) {
         if (!(err instanceof MagickVoiceError) || !err.retryable || retryIndex >= maxRetries) throw err;
         const delay = retryDelayMs(retryIndex, err.retryAfter, this.#random);
@@ -157,7 +186,7 @@ export class MagickVoice implements MagickVoiceClient {
     body: string | undefined,
     timeoutMs: number,
     signal: AbortSignal | undefined,
-  ): Promise<RawResponse<T>> {
+  ): Promise<Omit<RawResponse<T>, 'idempotencyKey' | 'idempotentReplayed'>> {
     const controller = new AbortController();
     let timedOut = false;
     const timer = setTimeout(() => {
@@ -239,11 +268,6 @@ export class MagickVoice implements MagickVoiceClient {
   }
 }
 
-function withRequestId<T extends object>(data: T, requestId: string | null): WithRequestId<T> {
-  Object.defineProperty(data, 'requestId', { value: requestId, enumerable: false });
-  return data as WithRequestId<T>;
-}
-
 function validateApiKey(apiKey: unknown): string {
   if (apiKey === undefined || apiKey === null || apiKey === '') {
     throw new MagickVoiceConfigError(
@@ -307,10 +331,6 @@ function isLoopback(hostname: string): boolean {
   return m !== null && m.slice(1).every((n) => Number(n) <= 255);
 }
 
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function isIdName(value: unknown, fields: readonly string[]): boolean {
   return isObject(value) && fields.every((f) => typeof value[f] === 'string');
 }
@@ -327,26 +347,5 @@ function isMe(value: unknown): value is Me {
     value.scopes.every((s) => typeof s === 'string') &&
     isObject(value.capabilities) &&
     Object.values(value.capabilities).every((v) => typeof v === 'boolean')
-  );
-}
-
-function isListResponse<T>(value: unknown): value is ListResponse<T> {
-  return (
-    isObject(value) &&
-    Array.isArray(value.data) &&
-    (value.next_cursor === null || (typeof value.next_cursor === 'string' && value.next_cursor !== ''))
-  );
-}
-
-/** The API answered something the SDK cannot use: `unexpected_response`, never retried. */
-function unexpectedResponse(message: string, status: number, requestId: string | null): APIError {
-  return new APIError({ message, code: 'unexpected_response', status, requestId, retryable: false });
-}
-
-function unexpectedBody(res: RawResponse<unknown>, what: string): APIError {
-  return unexpectedResponse(
-    `The MagickVoice API answered HTTP ${res.status} with a body that is not ${what}.`,
-    res.status,
-    res.requestId,
   );
 }

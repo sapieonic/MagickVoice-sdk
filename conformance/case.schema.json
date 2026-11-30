@@ -19,10 +19,22 @@
       "required": ["method"],
       "properties": {
         "method": {
-          "description": "me: GET /integrations/v1/me through the public method. post_test_echo: POST /integrations/v1/_test/echo through the SDK's low-level request (test-only route on the fake).",
-          "enum": ["me", "post_test_echo"]
+          "description": "me: GET /integrations/v1/me through the public method. post_test_echo: POST /integrations/v1/_test/echo through the SDK's low-level request (test-only route on the fake). list_connections, list_templates, list_messages: the public list method with params, walked to the end with the SDK's auto-pager. get_connection, get_template, retrieve_message: the public method with id. send_message: the public send with body.",
+          "enum": [
+            "me",
+            "post_test_echo",
+            "list_connections",
+            "get_connection",
+            "list_templates",
+            "get_template",
+            "send_message",
+            "retrieve_message",
+            "list_messages"
+          ]
         },
-        "body": { "description": "JSON body for post_test_echo (default {})." },
+        "body": { "description": "JSON body for post_test_echo (default {}) and send_message." },
+        "params": { "$ref": "#/$defs/listParams" },
+        "id": { "type": "string", "description": "The id for get_connection, get_template and retrieve_message." },
         "options": { "$ref": "#/$defs/requestOptions" },
         "override_headers": {
           "description": "Runner hook, for cases about the fake's own refusals: on every attempt the runner's transport replaces these request headers after the SDK built the request (lower-case names; a string sets the header, null removes it). Stands in for a client that does not follow the rules.",
@@ -30,6 +42,62 @@
           "propertyNames": { "pattern": "^[a-z0-9-]+$" },
           "additionalProperties": { "type": ["string", "null"] }
         }
+      }
+    },
+    "setup": {
+      "description": "Calls the runner makes first, in order, with the same client; their outcomes are not checked. expect_attempts, expect_delays_ms, expect_requests and expect_request_lines see only the main request's requests.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["method"],
+        "properties": {
+          "method": { "$ref": "#/properties/request/properties/method" },
+          "body": {},
+          "params": { "$ref": "#/$defs/listParams" },
+          "id": { "type": "string" },
+          "options": { "$ref": "#/$defs/requestOptions" }
+        }
+      }
+    },
+    "fake_state": {
+      "description": "Fake state the runner sets after the reset, before setup.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "credits": { "type": ["integer", "null"], "minimum": 0, "description": "Sends left before 402 insufficient_credits; null (the default) is unlimited." },
+        "capabilities": {
+          "type": "object",
+          "additionalProperties": { "type": "boolean" },
+          "description": "Merged over the fake identity's capabilities (only an explicit false turns one off), e.g. { \"messaging.whatsapp\": false }."
+        }
+      }
+    },
+    "clock_advance_ms": {
+      "description": "After setup, before the main request, the runner moves the fake's clock forward this many milliseconds (e.g. past the 24 h idempotency window).",
+      "type": "integer",
+      "minimum": 0
+    },
+    "after_setup": {
+      "description": "Fake state the runner changes after setup and clock_advance_ms, before the main request.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "credits": { "type": ["integer", "null"], "minimum": 0 },
+        "connection_status": {
+          "type": "object",
+          "description": "Connection id to its new status.",
+          "additionalProperties": { "enum": ["active", "inactive"] }
+        }
+      }
+    },
+    "expect_fake_state": {
+      "description": "Fake state checked after the main request.",
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "credits": { "type": ["integer", "null"], "description": "Sends left." },
+        "message_count": { "type": "integer", "minimum": 0, "description": "Messages the fake holds." }
       }
     },
     "client_options": {
@@ -55,8 +123,20 @@
           "additionalProperties": false,
           "required": ["result"],
           "properties": {
-            "result": { "description": "Deep-equal to the parsed response body the SDK returns." },
-            "request_id": { "type": ["string", "null"], "description": "The request id the SDK exposes with the result." }
+            "result": { "description": "Deep-equal to the parsed response body the SDK returns (for a list: every item, in order)." },
+            "request_id": { "type": ["string", "null"], "description": "The request id the SDK exposes with the result (for a list: the first page's)." },
+            "idempotent_replayed": { "type": "boolean", "description": "send_message: whether the SDK reports the answer as a stored replay (Idempotent-Replayed: true)." }
+          }
+        },
+        {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["config_error"],
+          "properties": {
+            "config_error": {
+              "const": true,
+              "description": "The SDK refuses the call's arguments before sending anything, with its configuration error (MagickVoiceConfigError in every SDK; not a MagickVoiceError, no code or status). Pair it with expect_attempts: 0."
+            }
           }
         },
         {
@@ -96,6 +176,20 @@
         }
       ]
     },
+    "expect_request_lines": {
+      "description": "Exactly these requests reached the fake, in order: method, path below the base URL, and the query parameters.",
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": ["method", "path", "query"],
+        "properties": {
+          "method": { "type": "string" },
+          "path": { "type": "string" },
+          "query": { "type": "object", "additionalProperties": { "type": "string" } }
+        }
+      }
+    },
     "expect_attempts": {
       "type": "integer",
       "minimum": 0,
@@ -122,6 +216,11 @@
     }
   },
   "$defs": {
+    "listParams": {
+      "description": "List filters and limit, passed to the list method as given (the pager adds cursor itself).",
+      "type": "object",
+      "additionalProperties": { "oneOf": [{ "type": "string" }, { "type": "integer" }, { "type": "boolean" }] }
+    },
     "requestOptions": {
       "type": "object",
       "additionalProperties": false,
@@ -142,9 +241,13 @@
         "delay_ms": { "type": "integer", "minimum": 0, "description": "Wait before answering." },
         "reset": { "type": "boolean", "description": "Destroy the connection instead of answering." },
         "stall_body_ms": { "type": "integer", "minimum": 0, "description": "Send status and headers at once, then hold the body this long." },
-        "skip_auth": { "type": "boolean", "description": "Serve this even when the request's key is not accepted (by default the fake checks the key first)." }
+        "skip_auth": { "type": "boolean", "description": "Serve this even when the request's key is not accepted (by default the fake checks the key first)." },
+        "error_code": { "type": "string", "description": "Alone (no other field may be given with it): the fake's own scripted error for this code (enqueueError with its defaults: the code's status, an x-request-id, the envelope; a rate_limited taken by a send gets Retry-After: 30)." }
       },
-      "not": { "required": ["body", "raw_body"] }
+      "not": { "required": ["body", "raw_body"] },
+      "dependentSchemas": {
+        "error_code": { "propertyNames": { "const": "error_code" } }
+      }
     }
   }
 }

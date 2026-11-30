@@ -10,8 +10,7 @@
       "release-type": "node",
       "component": "node",
       "package-name": "@magickvoice/sdk",
-      "changelog-path": "CHANGELOG.md",
-      "release-as": "0.1.0"
+      "changelog-path": "CHANGELOG.md"
     }
   }
 }

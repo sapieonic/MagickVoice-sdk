@@ -1,0 +1,39 @@
+{
+  "name": "messages_send_capability_disabled_messaging_whatsapp",
+  "description": "The identity has messaging.whatsapp off: 403 capability_disabled with details.capability messaging.whatsapp, after the connection lookup; PermissionDeniedError, not retried.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+919876543210",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en",
+        "variables": {
+          "customer_name": "Asha",
+          "amount": "1,250",
+          "button.0.1": "inv-9"
+        }
+      }
+    }
+  },
+  "fake_state": {
+    "capabilities": {
+      "messaging.whatsapp": false
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "PermissionDeniedError",
+      "code": "capability_disabled",
+      "status": 403,
+      "retryable": false,
+      "details": {
+        "capability": "messaging.whatsapp"
+      }
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

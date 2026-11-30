@@ -1,0 +1,38 @@
+{
+  "name": "messages_send_capability_before_inactive",
+  "description": "The capabilities come before connection_inactive.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000003",
+      "to": "+919876543210",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en",
+        "variables": {
+          "customer_name": "Asha",
+          "amount": "1,250",
+          "button.0.1": "inv-9"
+        }
+      }
+    }
+  },
+  "fake_state": {
+    "capabilities": {
+      "messaging.whatsapp": false
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "PermissionDeniedError",
+      "code": "capability_disabled",
+      "status": 403,
+      "retryable": false,
+      "details": {
+        "capability": "messaging.whatsapp"
+      }
+    }
+  },
+  "expect_attempts": 1
+}

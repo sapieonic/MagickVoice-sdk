@@ -1,0 +1,31 @@
+{
+  "name": "messages_send_capability_disabled_messaging_whatsapp_personal",
+  "description": "The identity has messaging.whatsapp_personal off: 403 capability_disabled with details.capability messaging.whatsapp_personal, after the connection lookup; PermissionDeniedError, not retried.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000002",
+      "to": "+14155550100",
+      "text": "Your callback is booked for 3:00 PM."
+    }
+  },
+  "fake_state": {
+    "capabilities": {
+      "messaging.whatsapp_personal": false
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "PermissionDeniedError",
+      "code": "capability_disabled",
+      "status": 403,
+      "retryable": false,
+      "details": {
+        "capability": "messaging.whatsapp_personal"
+      }
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

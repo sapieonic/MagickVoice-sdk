@@ -25,15 +25,29 @@ A `signal` aborts the wait too. `timeoutMs` is per attempt.
 
 ## Idempotency keys
 
-Every POST is sent with an `Idempotency-Key` header. (0.1 has no public POST method yet; every
-one added later takes this option.) Pass your own key to make a call safe to repeat across
-processes, for example your own record's id: `` { idempotencyKey: `reminder-${reminder.id}` } ``.
+Every POST (today: `messages.send`) is sent with an `Idempotency-Key` header. Pass your own key
+to make a call safe to repeat across processes, for example your own record's id:
+`` { idempotencyKey: `reminder-${reminder.id}` } ``.
 
 When you pass none, the client generates one (a UUID) per call. Either way, **every retry of
 that call resends the same key**, so the server replays its stored answer instead of acting twice
 (the replay carries `Idempotent-Replayed: true`).
 
-Server rules (24 hours per API key):
+Why generate one rather than demand one: a POST without a key is refused by the API, and the
+client's own retries (timeouts, resets, 5xx, 429, 409 `conflict`) are only safe with one key
+across them, so the SDK never sends a POST without it. A generated key cannot protect a second
+*call*, though: if your code may call `send` again for the same message (a job retry, a restart),
+pass your own key. `maxRetries: 0` turns the client's retries off; the key is still sent, so a
+retry you make yourself with the same key is just as safe.
+
+`messages.send` resolves to the message with, non-enumerable: `idempotentReplayed` (the
+response's `Idempotent-Replayed: true`), `idempotencyKey` (the key sent, yours or the generated
+one) and `requestId`. On a replay, `requestId` is the replay's own `X-Request-Id`; a replayed
+error's envelope keeps the original request's `request_id`, but the SDK reports the header's, as
+for every error.
+
+Server rules (24 hours per API key; a send's key stays bound to its message after that, while
+the send still passes its checks):
 
 - A POST without a valid key (1 to 255 printable ASCII characters) is refused with
   `400 invalid_request`. The client always sends one, and checks a key you pass before sending.
@@ -47,6 +61,17 @@ Server rules (24 hours per API key):
   same `idempotencyKey`, never a new one, or the request may run twice.
 - Answers that mean "this did not happen" are not stored: 402, 409, 429 and every 5xx. A retry
   with the same key runs the request afresh (after a 402, once credits are topped up). Every
-  other answer, a 4xx included, is stored and replayed.
+  other answer the request reached (a 404, a 403 `capability_disabled`, a 422) is stored and
+  replayed. Checks the API makes before it takes the key are not: for `messages.send`, the
+  scope (403 `permission_denied`) and the body shape (400 `invalid_request`), so fixing the body
+  and resending with the same key sends.
+- After the 24 hours the stored answer is gone, but a key used for `messages.send` stays bound
+  to its message at the messaging service: the same key and body later is the original message
+  (201, `idempotentReplayed: true`), sent and charged once, **provided the send still passes its
+  checks**. They run again first (connection, capabilities, template, variables, a credit), so
+  a connection gone inactive or a template no longer approved is refused as any send would be.
+  Another body with that key after the window is a new message.
+- A 429 on `messages.send` always carries `Retry-After` (30 seconds when the messaging service
+  gave none); the client waits exactly that long, within its 60-second cap.
 
 GET requests carry no key unless you pass one.

@@ -1,0 +1,38 @@
+{
+  "name": "messages_send_max_retries_zero_per_call",
+  "description": "max_retries 0 on one send: one attempt for a reset, as APIConnectionError.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+919876543210",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en",
+        "variables": {
+          "customer_name": "Asha",
+          "amount": "1,250",
+          "button.0.1": "inv-9"
+        }
+      }
+    },
+    "options": {
+      "max_retries": 0
+    }
+  },
+  "server": [
+    {
+      "reset": true
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "APIConnectionError",
+      "code": "connection_error",
+      "status": null,
+      "retryable": true
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

@@ -1,0 +1,52 @@
+{
+  "name": "messages_send_provider_conflict_is_connection_inactive",
+  "description": "The messaging service's 409 on a send reaches the client as 422 validation_failed connection_inactive (never conflict, which would be retried): ValidationError, one attempt.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+919876543210",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en",
+        "variables": {
+          "customer_name": "Asha",
+          "amount": "1,250",
+          "button.0.1": "inv-9"
+        }
+      }
+    }
+  },
+  "server": [
+    {
+      "status": 422,
+      "headers": {
+        "x-request-id": "req_c409"
+      },
+      "body": {
+        "error": {
+          "code": "validation_failed",
+          "message": "Example validation_failed.",
+          "request_id": "req_c409",
+          "details": {
+            "reason": "connection_inactive"
+          }
+        }
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "validation_failed",
+      "status": 422,
+      "retryable": false,
+      "details": {
+        "reason": "connection_inactive"
+      },
+      "request_id": "req_c409"
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

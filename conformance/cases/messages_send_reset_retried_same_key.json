@@ -1,0 +1,49 @@
+{
+  "name": "messages_send_reset_retried_same_key",
+  "description": "A connection reset is retried with the same generated key; the retry sends.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000002",
+      "to": "+14155550100",
+      "text": "Your callback is booked for 3:00 PM."
+    }
+  },
+  "server": [
+    {
+      "reset": true
+    }
+  ],
+  "expect": {
+    "result": {
+      "id": "3e000000-0000-4000-8000-000000000001",
+      "connection_id": "c0000000-0000-4000-8000-000000000002",
+      "channel": "whatsapp_personal",
+      "to": "+14155550100",
+      "type": "text",
+      "template": null,
+      "status": "queued",
+      "failure": null,
+      "created_at": "2026-01-02T00:00:00.000Z",
+      "updated_at": "2026-01-02T00:00:00.000Z",
+      "sent_at": null,
+      "delivered_at": null,
+      "read_at": null,
+      "failed_at": null
+    }
+  },
+  "expect_attempts": 2,
+  "expect_delays_ms": [
+    250
+  ],
+  "expect_requests": {
+    "present": [
+      "idempotency-key"
+    ],
+    "same_across_attempts": [
+      "idempotency-key"
+    ],
+    "body_same_across_attempts": true,
+    "authorized": true
+  }
+}

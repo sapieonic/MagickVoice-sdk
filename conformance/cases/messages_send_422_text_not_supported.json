@@ -1,0 +1,27 @@
+{
+  "name": "messages_send_422_text_not_supported",
+  "description": "Sending free text on a whatsapp (Business) connection: 422 validation_failed with details.reason text_not_supported; ValidationError, not retried.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+14155550100",
+      "text": "Your callback is booked for 3:00 PM."
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "validation_failed",
+      "status": 422,
+      "retryable": false,
+      "details": {
+        "reason": "text_not_supported",
+        "field": "text"
+      }
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

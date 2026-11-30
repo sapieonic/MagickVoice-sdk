@@ -1,0 +1,25 @@
+{
+  "name": "connections_get_id_encoded",
+  "description": "A get percent-encodes the id as one path segment (/, ?, #, space and non-ASCII), so it cannot reach another route.",
+  "request": {
+    "method": "get_connection",
+    "id": "conn/1?x=y#z é"
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "NotFoundError",
+      "code": "not_found",
+      "status": 404,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 1,
+  "expect_request_lines": [
+    {
+      "method": "GET",
+      "path": "/integrations/v1/connections/conn%2F1%3Fx%3Dy%23z%20%C3%A9",
+      "query": {}
+    }
+  ]
+}

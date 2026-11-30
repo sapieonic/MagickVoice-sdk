@@ -1,0 +1,13 @@
+{
+  "name": "connections_get_id_dot",
+  "description": "A get refuses the id \".\" before sending: the URL parser would collapse the segment, so GET /connections/. would reach the list route.",
+  "request": {
+    "method": "get_connection",
+    "id": "."
+  },
+  "server": [],
+  "expect": {
+    "config_error": true
+  },
+  "expect_attempts": 0
+}

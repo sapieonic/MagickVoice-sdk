@@ -1,0 +1,38 @@
+{
+  "name": "messages_send_422_unknown_variables",
+  "description": "Sending variables the template does not take (sorted names): 422 validation_failed with details.reason unknown_variables; ValidationError, not retried.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+919876543210",
+      "template": {
+        "name": "welcome",
+        "language": "en",
+        "variables": {
+          "zeta": "z",
+          "alpha": "a"
+        }
+      }
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "validation_failed",
+      "status": 422,
+      "retryable": false,
+      "details": {
+        "reason": "unknown_variables",
+        "field": "template.variables",
+        "variables": [
+          "alpha",
+          "zeta"
+        ]
+      }
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

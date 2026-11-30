@@ -49,6 +49,10 @@ try {
 | `internal_error` | 500 | `APIError` | yes |
 | `service_unavailable` | 503 | `APIError` | yes |
 
+`validation_failed` from `messages.send` carries `details.reason` (one of
+`SEND_MESSAGE_VALIDATION_REASONS`; `details.variables` names variables, never values): see
+[messaging](messaging.md#when-a-send-is-refused).
+
 `conflict` means a request with the same `Idempotency-Key` is still being answered; the client
 backs off and resends the **same** key, so the retry gets the first request's stored answer once
 it is done. `idempotency_key_reused` (the key was used for a different request) is final. See

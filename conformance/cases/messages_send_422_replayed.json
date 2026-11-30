@@ -1,0 +1,58 @@
+{
+  "name": "messages_send_422_replayed",
+  "description": "A 422 is stored under its key: the same key and body again is the same refusal, not a new send. The SDK reports this response's X-Request-Id (the replayed body keeps the original's).",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000003",
+      "to": "+919876543210",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en",
+        "variables": {
+          "customer_name": "Asha",
+          "amount": "1,250",
+          "button.0.1": "inv-9"
+        }
+      }
+    },
+    "options": {
+      "idempotency_key": "inactive-1"
+    }
+  },
+  "setup": [
+    {
+      "method": "send_message",
+      "body": {
+        "connection_id": "c0000000-0000-4000-8000-000000000003",
+        "to": "+919876543210",
+        "template": {
+          "name": "payment_reminder",
+          "language": "en",
+          "variables": {
+            "customer_name": "Asha",
+            "amount": "1,250",
+            "button.0.1": "inv-9"
+          }
+        }
+      },
+      "options": {
+        "idempotency_key": "inactive-1"
+      }
+    }
+  ],
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "validation_failed",
+      "status": 422,
+      "retryable": false,
+      "details": {
+        "reason": "connection_inactive"
+      },
+      "request_id": "req_fake_000002"
+    }
+  },
+  "expect_attempts": 1
+}

@@ -1,0 +1,68 @@
+{
+  "name": "messages_send_invalid_not_stored",
+  "description": "A 400 for the body shape takes no Idempotency-Key: the same key with a good body then sends.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+919876543210",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en",
+        "variables": {
+          "customer_name": "Asha",
+          "amount": "1,250",
+          "button.0.1": "inv-9"
+        }
+      }
+    },
+    "options": {
+      "idempotency_key": "shape-1"
+    }
+  },
+  "setup": [
+    {
+      "method": "send_message",
+      "body": {
+        "connection_id": "c0000000-0000-4000-8000-000000000001",
+        "to": "nope",
+        "template": {
+          "name": "payment_reminder",
+          "language": "en",
+          "variables": {
+            "customer_name": "Asha",
+            "amount": "1,250",
+            "button.0.1": "inv-9"
+          }
+        }
+      },
+      "options": {
+        "idempotency_key": "shape-1"
+      }
+    }
+  ],
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "3e000000-0000-4000-8000-000000000001",
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "channel": "whatsapp",
+      "to": "+919876543210",
+      "type": "template",
+      "template": {
+        "name": "payment_reminder",
+        "language": "en"
+      },
+      "status": "queued",
+      "failure": null,
+      "created_at": "2026-01-02T00:00:00.000Z",
+      "updated_at": "2026-01-02T00:00:00.000Z",
+      "sent_at": null,
+      "delivered_at": null,
+      "read_at": null,
+      "failed_at": null
+    },
+    "idempotent_replayed": false
+  },
+  "expect_attempts": 1
+}

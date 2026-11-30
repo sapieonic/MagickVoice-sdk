@@ -1,0 +1,33 @@
+{
+  "name": "messages_send_422_components_required",
+  "description": "Sending variables for a template with a media header: 422 validation_failed with details.reason components_required; ValidationError, not retried.",
+  "request": {
+    "method": "send_message",
+    "body": {
+      "connection_id": "c0000000-0000-4000-8000-000000000001",
+      "to": "+919876543210",
+      "template": {
+        "name": "order_update",
+        "language": "en",
+        "variables": {
+          "1": "ORD-7"
+        }
+      }
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "validation_failed",
+      "status": 422,
+      "retryable": false,
+      "details": {
+        "reason": "components_required",
+        "field": "template.components"
+      }
+    }
+  },
+  "expect_attempts": 1,
+  "expect_delays_ms": []
+}

@@ -489,7 +489,8 @@ export class FakeMessaging {
 
   /**
    * Moves a message on, as the provider's callbacks would: `queued` -> `sent` -> `delivered` ->
-   * `read` (a step may be skipped; the skipped steps' timestamps are filled in), or `failed` from
+   * `read` (a step may be skipped; only the new status's timestamp is set, a skipped step's stays
+   * null, as Master records only the timestamp pushed), or `failed` from
    * `queued` or `sent`, with a failure code. Status only moves forward, as the API's does: any
    * other move throws, so a test cannot script what the API never reports.
    *
@@ -514,9 +515,10 @@ export class FakeMessaging {
       if (change.failure !== undefined) throw new RangeError('A failure goes only with status failed.');
       if (from === 'failed' || RANK[status] <= RANK[from]) throw new RangeError(`A ${from} message cannot move to ${status}.`);
       message.status = status;
-      message.sent_at ??= at;
-      if (RANK[status] >= RANK.delivered) message.delivered_at ??= at;
-      if (status === 'read') message.read_at ??= at;
+      // As Master: only the pushed status's timestamp is set; a skipped step's stays null.
+      if (status === 'sent') message.sent_at = at;
+      if (status === 'delivered') message.delivered_at = at;
+      if (status === 'read') message.read_at = at;
     }
     message.updated_at = at;
     const key = this.#keys.get(message.id);

@@ -175,7 +175,8 @@ Scripting:
   templates (`addTemplate`, `updateTemplate`, `removeTemplate`); `addMessage(partial)` seeds a
   message as if sent earlier. Each returns a copy; an unknown id throws.
 - `setMessageStatus(id, status, { failure?, at? })` moves a message as the provider's callbacks
-  would: `queued` -> `sent` -> `delivered` -> `read` (skipped steps get their timestamps), or
+  would: `queued` -> `sent` -> `delivered` -> `read` (a step may be skipped; only the new status's
+  timestamp is set, a skipped step's stays null, as at the API), or
   `failed` from `queued` or `sent` with `failure` (a code such as `'outside_service_window'`,
   or `{ code, message }`; default `unknown`). Status only moves forward; any other move throws.
 - `setCredits(n | null)`; each accepted send uses one.

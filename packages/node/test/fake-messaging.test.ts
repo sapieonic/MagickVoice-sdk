@@ -112,10 +112,12 @@ describe('FakeMagickVoice messaging', () => {
     const fake = new FakeMagickVoice({ now: () => NOW });
     const { id } = await fake.messages.send(welcome);
     fake.messaging.setMessageStatus(id, 'delivered', { at: '2026-03-01T09:31:00Z' });
+    // A skipped step's timestamp stays null: Master sets only the one pushed.
     expect(await fake.messages.get(id)).toMatchObject({
       status: 'delivered',
-      sent_at: '2026-03-01T09:31:00.000Z',
+      sent_at: null,
       delivered_at: '2026-03-01T09:31:00.000Z',
+      read_at: null,
       updated_at: '2026-03-01T09:31:00.000Z',
     });
     expect((await fake.messages.list({ status: 'delivered' })).data.map((m) => m.id)).toEqual([id]);

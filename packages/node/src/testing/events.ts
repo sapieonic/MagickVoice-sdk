@@ -24,8 +24,6 @@ export class FakeEventLog {
   #accountId: string;
   #entries: { seq: number; event: MagickVoiceEvent }[] = [];
   #seq = 0;
-  /** The sequence of the newest event dropped by `expire`: a cursor before it is refused. */
-  #floor = 0;
 
   constructor(options: FakeEventLogOptions = {}) {
     this.#now = options.now ?? (() => new Date());
@@ -78,12 +76,10 @@ export class FakeEventLog {
 
   /**
    * Drops the events that happened before `before` (default: every event), as the API's retention
-   * does. A cursor that pointed before a dropped event is then refused (400 `invalid_request`).
+   * does. A cursor from before them is still served, as the API serves it: what is left after it.
    */
   expire(before?: Date): this {
-    const keep = this.#entries.filter((e) => before !== undefined && Date.parse(e.event.occurred_at) >= before.getTime());
-    for (const e of this.#entries) if (!keep.includes(e)) this.#floor = Math.max(this.#floor, e.seq);
-    this.#entries = keep;
+    this.#entries = this.#entries.filter((e) => before !== undefined && Date.parse(e.event.occurred_at) >= before.getTime());
     return this;
   }
 
@@ -91,7 +87,6 @@ export class FakeEventLog {
   reset(): this {
     this.#entries = [];
     this.#seq = 0;
-    this.#floor = 0;
     return this;
   }
 
@@ -109,9 +104,6 @@ export class FakeEventLog {
         return invalidFields(['after'], 'after is not valid; pass back a next_cursor exactly as it was returned');
       }
       after = parsed.s as number;
-      if (after < this.#floor) {
-        return invalidFields(['after'], 'after is older than the events kept; list again without after');
-      }
     }
     const rest = this.#entries.filter((e) => e.seq > after);
     const served = rest.slice(0, limit);

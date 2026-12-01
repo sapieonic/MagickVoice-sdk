@@ -254,16 +254,17 @@ describe.each(subjects)('events ($name)', (s) => {
     expect([page.data.length, page.hasMore]).toEqual([100, true]);
   });
 
-  it('refuses a cursor it cannot read, and one older than what it still keeps', async () => {
-    s.events().add();
-    s.events().add();
+  it('serves a cursor older than what it still keeps (what is left after it), and refuses one it cannot read', async () => {
+    s.events().add({ occurred_at: '2026-01-01T00:00:00.000Z' });
+    s.events().add({ occurred_at: '2026-01-01T00:00:00.000Z' });
     const first = await s.client().events.list({ limit: 1 });
-    s.events().expire();
-    const gone = await caught<ValidationError>(s.client().events.list({ after: first.nextCursor! }));
-    expect([gone.status, gone.code, gone.details]).toEqual([400, 'invalid_request', { fields: ['after'] }]);
+    s.events().add();
+    s.events().expire(new Date('2026-01-02T00:00:00.000Z'));
+    const left = await s.client().events.list({ after: first.nextCursor! });
+    expect(left.data.map((e) => e.id)).toEqual(['evt_fake_000003']);
     const junk = await caught<ValidationError>(s.client().events.list({ after: 'not-a-cursor!' }));
     expect([junk.status, junk.code]).toEqual([400, 'invalid_request']);
-    expect((await s.client().events.list()).data).toEqual([]);
+    expect((await s.client().events.list()).data.map((e) => e.id)).toEqual(['evt_fake_000003']);
   });
 
   it('an event from the log, signed, verifies back to itself', async () => {

@@ -325,8 +325,8 @@ with the fake:
   message seeded with `addMessage` records none (only messages an integration sent produce
   events).
 - `eventLog.events`, `lastEvent()`, `add(partial)` (any event: another type, another version, a
-  bad shape), `expire(before?)` (drops events, as retention does; a cursor before them is then
-  400 `invalid_request`), `accountId` (default `acc_fake_0001`). Event ids are
+  bad shape), `expire(before?)` (drops events, as retention does; a cursor from before them is
+  still served: what is left after it), `accountId` (default `acc_fake_0001`). Event ids are
   `evt_fake_000001`, ... from the reset.
 
 Signing deliveries for a receiver's tests (written apart from `webhooks.verify`, so a fault in

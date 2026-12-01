@@ -93,8 +93,9 @@ for await (const page of (await mv.events.list({ ...(cursor ? { after: cursor } 
 ```
 
 A page is 100 events unless you pass `limit`. Events are kept for at least 30 days. A cursor
-older than what the API still keeps is refused (400 `invalid_request`): list again without
-`after`.
+older than that is still served: you get the events the API still keeps after it, so events
+dropped by retention while you were away are gone. A cursor that is not one the API gave is
+refused (400 `invalid_request`).
 
 ## Signed deliveries: `webhooks.verify`
 

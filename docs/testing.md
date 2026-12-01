@@ -346,7 +346,8 @@ automations and runs each count from 1 after a reset:
   events).
 - `eventLog.events`, `lastEvent()`, `add(partial)` (any event: another type, another version, a
   bad shape), `expire(before?)` (drops events, as retention does; a cursor from before them is
-  still served: what is left after it), `accountId` (default `acc_fake_0001`). Event ids are
+  still served: what is left after it), `accountId` (default `acc_fake_0001`; `setIdentity` with an identity, on either fake, moves it to
+  that identity's account; a per-key function on the server leaves it). Event ids are
   `evt_fake_000001`, ... from the reset.
 
 Signing deliveries for a receiver's tests (written apart from `webhooks.verify`, so a fault in

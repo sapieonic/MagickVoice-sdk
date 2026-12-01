@@ -513,6 +513,9 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
   };
   handler.setIdentity = (next) => {
     identity = next;
+    // As FakeMagickVoice.setIdentity: events then carry the new account (a per-key function
+    // names no one account, so the log keeps its own).
+    if (typeof next !== 'function') eventLog.accountId = next.account.id;
   };
   handler.reset = () => {
     queue.length = 0;

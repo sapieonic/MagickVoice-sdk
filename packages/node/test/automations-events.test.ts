@@ -312,6 +312,16 @@ describe('automation runs over time (FakeMagickVoice)', () => {
   });
 });
 
+describe.each(subjects)('the account events carry ($name)', (s) => {
+  it('follows setIdentity', async () => {
+    const me = structuredClone(FAKE_IDENTITY) as Me;
+    me.account = { id: 'acc_other', name: 'Other' };
+    s.setIdentity(me);
+    await s.client().automations.run(ACTIVE, { ...runBody, event_name: 'campaign.paused' });
+    expect(s.events().events.map((e) => e.account_id)).toEqual(['acc_other']);
+  });
+});
+
 describe('standalone state resets', () => {
   it('FakeAutomations: run ids and added automations each count from 1, after a reset too', () => {
     const a = new FakeAutomations({ now: () => NOW });

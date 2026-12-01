@@ -49,7 +49,10 @@ export interface FakeCall {
   options: RequestOptions | undefined;
   /** `get`: the id asked for. */
   id?: string;
-  /** A list: the filters, plus `cursor` for a page after the first. */
+  /**
+   * A list: the filters, plus, for a page after the first, its cursor under the list's own cursor
+   * parameter (`cursor`, or `after` for `events.list`).
+   */
   params?: Record<string, unknown>;
   /** `messages.send`, `automations.run`: the body, as JSON carries it. */
   body?: unknown;

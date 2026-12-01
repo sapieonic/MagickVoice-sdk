@@ -42,7 +42,7 @@ expect(fake.calls).toEqual([{ method: 'me', options: undefined }]);
   it is stored and replayed under that key like any answer, unless it is a 402, 409, 429, 5xx
   or connection error, which release the key.
 - `calls` (`{ method, options, id?, params?, body?, idempotencyKey? }`; a list records one call
-  per page), `setIdentity(me)`, `reset()`.
+  per page, a later page's `params` carrying its cursor as `cursor`, or `after` for `events.list`), `setIdentity(me)`, `reset()`.
 - `new FakeMagickVoice({ apiKey })` checks the key with the real rules. Idempotency keys are
   per API key (this one, else `FAKE_API_KEY`), in the same store type the fake server uses.
 

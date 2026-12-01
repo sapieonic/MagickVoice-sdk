@@ -324,6 +324,22 @@ describe.each(subjects)('the account events carry ($name)', (s) => {
   });
 });
 
+describe('FakeMagickVoice calls', () => {
+  it("records a later page's cursor under the list's own parameter: after for events.list, cursor elsewhere", async () => {
+    const f = new FakeMagickVoice({ now: () => NOW });
+    for (let i = 0; i < 3; i += 1) f.eventLog.add();
+    for await (const _e of f.events.list({ limit: 2 })) void _e;
+    for await (const _a of f.automations.list({ limit: 2 })) void _a;
+    const keys = f.calls.map((c) => [c.method, Object.keys(c.params ?? {}).sort()]);
+    expect(keys).toEqual([
+      ['events.list', ['limit']],
+      ['events.list', ['after', 'limit']],
+      ['automations.list', ['limit']],
+      ['automations.list', ['cursor', 'limit']],
+    ]);
+  });
+});
+
 describe('standalone state resets', () => {
   it('FakeAutomations: run ids and added automations each count from 1, after a reset too', () => {
     const a = new FakeAutomations({ now: () => NOW });

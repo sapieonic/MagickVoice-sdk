@@ -93,10 +93,10 @@ export class FakeEventLog {
   /** `GET /events` (`after`, `limit`). */
   list(query: Record<string, string>): FakeOutcome<ListResponse<MagickVoiceEvent>> {
     const fields = queryProblems(query, ['after', 'limit']);
-    if (query.after !== undefined && query.after === '') fields.push('after');
+    if (query.after === '') fields.push('after');
     if (fields.length > 0) return invalidFields(fields);
     // The feed's page is 100 unless asked (the lists' default is 25).
-    const limit = query.limit === undefined || query.limit.trim() === '' ? 100 : parseLimit(query.limit)!;
+    const limit = parseLimit(query.limit, 100)!;
     let after = 0;
     if (query.after !== undefined) {
       const parsed = decode(query.after);

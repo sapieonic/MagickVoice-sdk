@@ -9,7 +9,7 @@ import type {
 import { FakeEventLog } from './events.js';
 import { deepFreeze } from './messaging.js';
 import type { FakeOutcome, FakeRefusal } from './messaging.js';
-import { decode, encode, invalidFields, isObject, parseLimit, queryProblems, refuse } from './shared.js';
+import { decodeKeysetCursor, invalidFields, isObject, keysetPage, parseLimit, queryProblems, refuse, uuidFor } from './shared.js';
 
 // The automations and their runs behind both fakes, as the spec's automation routes describe them.
 
@@ -133,10 +133,6 @@ export function validateRunBody(body: unknown): FakeRefusal | null {
   if (body.data !== undefined && (!isObject(body.data) || Buffer.byteLength(JSON.stringify(body.data)) > 16 * 1024)) fields.push('data');
   if (Object.keys(body).some((k) => !['event_name', 'variables', 'data'].includes(k))) fields.push('(body)');
   return fields.length > 0 ? invalidFields(fields) : null;
-}
-
-function uuidFor(prefix: string, n: number): string {
-  return `${prefix}-0000-4000-8000-${String(n).padStart(12, '0')}`;
 }
 
 /**
@@ -284,27 +280,15 @@ export class FakeAutomations {
     const limit = parseLimit(query.limit)!;
     let after: [string, string] | null = null;
     if (query.cursor !== undefined) {
-      const parsed = decode(query.cursor);
-      const k = isObject(parsed) && parsed.v === 1 && Array.isArray(parsed.k) ? (parsed.k as unknown[]) : null;
-      if (k === null || k.length !== 2 || typeof k[0] !== 'string' || typeof k[1] !== 'string') {
+      after = decodeKeysetCursor(query.cursor);
+      if (after === null) {
         return invalidFields(['cursor'], 'cursor is not valid; pass back a next_cursor exactly as it was returned');
       }
-      after = [k[0], k[1]];
     }
-    const rest = this.#automations
-      .filter((a) => after === null || a.updated_at < after[0] || (a.updated_at === after[0] && a.id < after[1]))
-      .sort((a, b) => (a.updated_at !== b.updated_at ? (a.updated_at < b.updated_at ? 1 : -1) : a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
-      .slice(0, limit + 1);
-    const served = rest.slice(0, limit);
-    const last = served[served.length - 1];
-    const hasMore = rest.length > limit;
+    const page = keysetPage(this.#automations, (a) => a.updated_at, after, limit);
     return {
       ok: true,
-      value: {
-        data: structuredClone(served),
-        next_cursor: hasMore && last !== undefined ? encode({ v: 1, k: [last.updated_at, last.id] }) : null,
-        has_more: hasMore,
-      },
+      value: { data: structuredClone(page.served), next_cursor: page.nextCursor, has_more: page.hasMore },
     };
   }
 

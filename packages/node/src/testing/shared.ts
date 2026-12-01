@@ -1,4 +1,5 @@
-// Helpers the fakes' phase 3 state shares (automations, runs, events). Not exported from the package.
+// Helpers the fakes' state shares (messaging, automations, runs, events). Not exported from the package.
+// The testing entry imports only the package's public entry, so these are its own (not `internal.ts`).
 import type { ErrorCode } from '@magickvoice/sdk';
 import type { FakeRefusal } from './messaging.js';
 
@@ -10,12 +11,17 @@ export function refuse(status: number, code: ErrorCode, message: string, details
   return { ok: false, status, code, message, ...(details ? { details } : {}) };
 }
 
+/** Master's 400 for a request that fails its schema: the failing field paths, never the values. */
 export function invalidFields(fields: string[], message = 'The request is not valid.'): FakeRefusal {
   return refuse(400, 'invalid_request', message, { fields: [...new Set(fields)] });
 }
 
-export function parseLimit(raw: string | undefined): number | null {
-  if (raw === undefined || raw.trim() === '') return 25;
+/**
+ * A positive whole number up to 100, as Master's `blankAsUnset(z.coerce.number().int().min(1).max(100)
+ * .default(n))` reads it: blank or absent is `fallback` (25 on the lists, 100 on the events feed).
+ */
+export function parseLimit(raw: string | undefined, fallback = 25): number | null {
+  if (raw === undefined || raw.trim() === '') return fallback;
   const n = Number(raw);
   return Number.isInteger(n) && n >= 1 && n <= 100 ? n : null;
 }
@@ -41,3 +47,45 @@ export function decode(cursor: string): unknown {
   }
 }
 
+
+/** A fake's UUID: `prefix` (8 hex), then a count. */
+export function uuidFor(prefix: string, n: number): string {
+  return `${prefix}-0000-4000-8000-${String(n).padStart(12, '0')}`;
+}
+
+/** Master's opaque keyset cursor for a list: base64url JSON `{ v: 1, k: [<sort key>, <id>] }`. */
+export function encodeKeysetCursor(key: [string, string]): string {
+  return encode({ v: 1, k: key });
+}
+
+export function decodeKeysetCursor(cursor: string): [string, string] | null {
+  const parsed = decode(cursor);
+  if (!isObject(parsed) || parsed.v !== 1 || !Array.isArray(parsed.k) || parsed.k.length !== 2) return null;
+  const [at, id] = parsed.k as unknown[];
+  return typeof at === 'string' && typeof id === 'string' ? [at, id] : null;
+}
+
+/**
+ * One page of `items`, newest first by (`sortKey`, `id`), after the keyset `after`: the rows
+ * served, whether more follow, and the cursor after the last one when they do.
+ */
+export function keysetPage<T extends { id: string }>(
+  items: readonly T[],
+  sortKey: (item: T) => string,
+  after: [string, string] | null,
+  limit: number,
+): { served: T[]; hasMore: boolean; nextCursor: string | null } {
+  const rest = items
+    .filter((r) => after === null || sortKey(r) < after[0] || (sortKey(r) === after[0] && r.id < after[1]))
+    .sort((a, b) => {
+      const ka = sortKey(a);
+      const kb = sortKey(b);
+      if (ka !== kb) return ka < kb ? 1 : -1;
+      return a.id < b.id ? 1 : a.id > b.id ? -1 : 0;
+    })
+    .slice(0, limit + 1);
+  const served = rest.slice(0, limit);
+  const last = served[served.length - 1];
+  const hasMore = rest.length > limit;
+  return { served, hasMore, nextCursor: hasMore && last !== undefined ? encodeKeysetCursor([sortKey(last), last.id]) : null };
+}

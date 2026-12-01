@@ -1,4 +1,5 @@
 import { FakeEventLog } from './events.js';
+import { decodeKeysetCursor, invalidFields, isObject, keysetPage, parseLimit, refuse, uuidFor } from './shared.js';
 import type {
   Connection,
   ErrorCode,
@@ -188,26 +189,12 @@ export type _EveryFailureCodeListed = AssertNever<Exclude<MessageFailureCode, (t
 const PARAMETER_TYPES = ['text', 'image', 'video', 'document', 'location', 'currency', 'date_time'];
 const RANK: Record<MessageStatus, number> = { queued: 0, sent: 1, delivered: 2, read: 3, failed: 4 };
 
-// Its own copy: the testing entry imports only the package's public entry, not `internal.ts`.
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function isString(value: unknown, min: number, max: number): value is string {
   return typeof value === 'string' && value.length >= min && value.length <= max;
 }
 
 function onlyKeys(value: Record<string, unknown>, allowed: readonly string[]): string | undefined {
   return Object.keys(value).find((k) => !allowed.includes(k));
-}
-
-function refuse(status: number, code: ErrorCode, message: string, details?: Record<string, unknown>): FakeRefusal {
-  return { ok: false, status, code, message, ...(details ? { details } : {}) };
-}
-
-/** Master's 400 for a request that fails its schema: the failing field paths, never the values. */
-function invalidFields(fields: string[], message = 'The request is not valid.'): FakeRefusal {
-  return refuse(400, 'invalid_request', message, { fields: [...new Set(fields)] });
 }
 
 /** Master's fixed copy for each 422 reason (`messaging.routes.ts`). */
@@ -232,28 +219,6 @@ const CHANNEL_CAPABILITY: Record<string, string> = {
   whatsapp: 'messaging.whatsapp',
   whatsapp_personal: 'messaging.whatsapp_personal',
 };
-
-function uuidFor(prefix: string, n: number): string {
-  return `${prefix}-0000-4000-8000-${String(n).padStart(12, '0')}`;
-}
-
-/** Master's opaque keyset cursor: base64url JSON `{ v: 1, k: [created_at, id] }`. */
-function encodeCursor(key: [string, string]): string {
-  return Buffer.from(JSON.stringify({ v: 1, k: key }), 'utf8').toString('base64url');
-}
-
-function decodeCursor(cursor: string): [string, string] | null {
-  if (!/^[A-Za-z0-9_-]+$/.test(cursor)) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
-  } catch {
-    return null;
-  }
-  if (!isObject(parsed) || parsed.v !== 1 || !Array.isArray(parsed.k) || parsed.k.length !== 2) return null;
-  const [at, id] = parsed.k as unknown[];
-  return typeof at === 'string' && typeof id === 'string' ? [at, id] : null;
-}
 
 /** The failing field paths of a raw `template.components`, as Zod reports them. */
 function componentFields(components: unknown): string[] {
@@ -284,13 +249,6 @@ function componentFields(components: unknown): string[] {
     if (onlyKeys(component, ['type', 'sub_type', 'index', 'parameters']) !== undefined) fields.push(at);
   });
   return fields;
-}
-
-/** A positive whole number, as Master's `blankAsUnset(z.coerce.number().int().min(1).max(100).default(25))` reads it. */
-function parseLimit(raw: string | undefined): number | null {
-  if (raw === undefined || raw.trim() === '') return 25;
-  const n = Number(raw);
-  return Number.isInteger(n) && n >= 1 && n <= 100 ? n : null;
 }
 
 /** Options of `FakeMessaging.send`: what the identity says about the account. */
@@ -555,7 +513,8 @@ export class FakeMessaging {
     message.updated_at = at;
     const key = this.#keys.get(message.id);
     if (key !== undefined) {
-      this.events.record(`message.${message.status}`, { ...structuredClone(message), message_id: message.id }, key, at);
+      // `record` copies what it is given.
+      this.events.record(`message.${message.status}`, { ...message, message_id: message.id }, key, at);
     }
     return structuredClone(message);
   }
@@ -765,23 +724,18 @@ export class FakeMessaging {
     if (fields.length > 0 || limit === null) return invalidFields(fields);
     let after: [string, string] | null = null;
     if (query.cursor !== undefined) {
-      after = decodeCursor(query.cursor);
+      after = decodeKeysetCursor(query.cursor);
       if (after === null) {
         return invalidFields(['cursor'], 'cursor is not valid; pass back a next_cursor exactly as it was returned');
       }
     }
-    const rest = items
-      .filter(
-        (r) =>
-          keep(r, query) &&
-          (after === null || r.created_at < after[0] || (r.created_at === after[0] && r.id < after[1])),
-      )
-      .sort((a, b) => (a.created_at !== b.created_at ? (a.created_at < b.created_at ? 1 : -1) : a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
-      .slice(0, limit + 1);
-    const served = rest.slice(0, limit);
-    const last = served[served.length - 1];
-    const next = rest.length > limit && last !== undefined ? encodeCursor([last.created_at, last.id]) : null;
-    return { ok: true, value: { data: structuredClone(served), next_cursor: next } };
+    const page = keysetPage(
+      items.filter((r) => keep(r, query)),
+      (r) => r.created_at,
+      after,
+      limit,
+    );
+    return { ok: true, value: { data: structuredClone(page.served), next_cursor: page.nextCursor } };
   }
 
   #iso(): string {

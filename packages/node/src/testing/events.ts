@@ -94,10 +94,8 @@ export class FakeEventLog {
   list(query: Record<string, string>): FakeOutcome<ListResponse<MagickVoiceEvent>> {
     const fields = queryProblems(query, ['after', 'limit']);
     if (query.after === '') fields.push('after');
-    // Unlike the lists, the feed reads a blank limit as a number (0), not as unset: 400.
-    if (query.limit !== undefined && query.limit.trim() === '') fields.push('limit');
     if (fields.length > 0) return invalidFields(fields);
-    // The feed's page is 100 unless asked (the lists' default is 25).
+    // The feed's page is 100 unless asked (the lists' default is 25); a blank limit is unset, as on the lists.
     const limit = parseLimit(query.limit, 100)!;
     let after = 0;
     if (query.after !== undefined) {

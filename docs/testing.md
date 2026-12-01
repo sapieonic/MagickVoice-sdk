@@ -358,7 +358,7 @@ No fixture is `draft`: the API reserves that status and serves none today. `addA
   events).
 - `eventLog.events`, `lastEvent()`, `add(partial)` (any event: another type, another version, a
   bad shape), `expire(before?)` (drops events, as retention does; a cursor from before them is
-  still served: what is left after it; a blank `limit` is 400, unlike the lists), `accountId` (default `acc_fake_0001`; `setIdentity` with an identity, on either fake, moves it to
+  still served: what is left after it; a blank `limit` is unset, as on the lists), `accountId` (default `acc_fake_0001`; `setIdentity` with an identity, on either fake, moves it to
   that identity's account; a per-key function on the server leaves it). Event ids are
   `evt_fake_000001`, ... from the reset.
 

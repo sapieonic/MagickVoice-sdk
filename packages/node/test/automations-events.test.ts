@@ -332,12 +332,17 @@ describe.each(subjects)('events ($name)', (s) => {
     expect(resumed.data.map((e) => e.id)).toEqual(['evt_fake_000006']);
   });
 
-  it('a page is 100 events unless limit says otherwise', async () => {
+  it('a page is 100 events unless limit says otherwise; a blank limit is unset', async () => {
     for (let i = 0; i < 101; i += 1) s.events().add();
     const page = await s.client().events.list();
     expect([page.data.length, page.hasMore]).toEqual([100, true]);
-    const blank = await caught<ValidationError>(Promise.resolve(s.client().events.list({ limit: '' as never })));
-    expect([blank.status, blank.code, blank.details]).toEqual([400, 'invalid_request', { fields: ['limit'] }]);
+    // A blank limit reads as unset (100), as Master reads it; a bad one is still 400.
+    const blank = await s.client().events.list({ limit: '' as never });
+    expect([blank.data.length, blank.hasMore]).toEqual([100, true]);
+    for (const bad of ['0', '101', '1.5', 'abc']) {
+      const err = await caught<ValidationError>(Promise.resolve(s.client().events.list({ limit: bad as never })));
+      expect([err.status, err.code, err.details]).toEqual([400, 'invalid_request', { fields: ['limit'] }]);
+    }
   });
 
   it('serves a cursor older than what it still keeps (what is left after it), and refuses one it cannot read', async () => {

@@ -1,25 +1,37 @@
 {
   "name": "events_list_limit_blank",
-  "description": "events.list with a blank limit: 400 invalid_request naming limit (the feed does not read blank as unset, unlike the lists).",
+  "description": "events.list with a blank limit reads it as unset (a page of up to 100), as the lists do; it is not a 400.",
   "request": {
     "method": "list_events",
     "params": {
       "limit": ""
     }
   },
+  "after_setup": {
+    "events": [
+      {
+        "type": "call.custom",
+        "data": {
+          "i": 1
+        }
+      }
+    ]
+  },
   "server": [],
   "expect": {
-    "error": {
-      "class": "ValidationError",
-      "code": "invalid_request",
-      "status": 400,
-      "retryable": false,
-      "details": {
-        "fields": [
-          "limit"
-        ]
+    "result": [
+      {
+        "id": "evt_fake_000001",
+        "type": "call.custom",
+        "version": 1,
+        "occurred_at": "2026-01-02T00:00:00.000Z",
+        "account_id": "acc_fake_0001",
+        "idempotency_key": null,
+        "data": {
+          "i": 1
+        }
       }
-    }
+    ]
   },
   "expect_attempts": 1,
   "expect_request_lines": [

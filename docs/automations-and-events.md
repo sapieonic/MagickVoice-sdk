@@ -16,7 +16,7 @@ receiving MagickVoice's signed deliveries at its webhook URL.
 
 Only automations that start on the generic **external event** trigger are listed: each one is
 `{ id, name, status, event_names, sample_payload, updated_at }`, `status` `active`, `paused` or
-`draft`. `event_names` lists the event names it listens for (null: any); `sample_payload` is an
+`draft` (reserved: the API serves none today; treat it as not startable). `event_names` lists the event names it listens for (null: any); `sample_payload` is an
 example run body without its event name, `{ variables?, data? }`, when its author set one.
 
 ```ts
@@ -42,7 +42,7 @@ key with another body is `ConflictError` `idempotency_key_reused`. Pass your own
 call itself may be repeated (a job retry, a restart). Refusals: `NotFoundError` (no such
 automation, or one on another trigger), `PermissionDeniedError` `capability_disabled` (automations switched off for the
 account; `list`, `get` and `automationRuns.get` answer it too) or `permission_denied` (the scope), `ValidationError` 422 `validation_failed` with
-`details.reason` `automation_paused` (any automation that is not `active`, a draft included),
+`details.reason` `automation_paused` (any automation that is not `active`),
 `ValidationError` 400 for a body that is not
 `{ event_name, variables?, data? }` as above.
 

@@ -12,8 +12,8 @@
     "result": [
       {
         "id": "a0000000-0000-4000-8000-000000000003",
-        "name": "Draft flow",
-        "status": "draft",
+        "name": "Any event",
+        "status": "active",
         "event_names": null,
         "sample_payload": null,
         "updated_at": "2026-01-01T00:00:03.000Z"

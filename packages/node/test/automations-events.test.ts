@@ -29,7 +29,7 @@ import type { FakeServer } from '../src/testing/index.js';
 import { caught, json, stubFetch } from './helpers/fetch.js';
 
 const NOW = new Date('2026-02-01T10:00:00.000Z');
-const [ACTIVE, PAUSED, DRAFT] = FAKE_AUTOMATIONS.map((a) => a.id) as [string, string, string];
+const [ACTIVE, PAUSED, ANY_EVENT] = FAKE_AUTOMATIONS.map((a) => a.id) as [string, string, string];
 const welcome: SendMessageParams = {
   connection_id: FAKE_CONNECTIONS[0]!.id,
   to: '+919876543210',
@@ -87,12 +87,12 @@ beforeEach(() => {
 describe.each(subjects)('automations ($name)', (s) => {
   it('list pages newest first with has_more; get answers one', async () => {
     const page = await s.client().automations.list({ limit: 2 });
-    expect(page.data.map((a) => a.id)).toEqual([DRAFT, PAUSED]);
+    expect(page.data.map((a) => a.id)).toEqual([ANY_EVENT, PAUSED]);
     expect(page.hasMore).toBe(true);
     expect(page.hasNextPage()).toBe(true);
     const all: string[] = [];
     for await (const a of s.client().automations.list({ limit: 2 })) all.push(a.id);
-    expect(all).toEqual([DRAFT, PAUSED, ACTIVE]);
+    expect(all).toEqual([ANY_EVENT, PAUSED, ACTIVE]);
     const last = await page.getNextPage();
     expect(last.hasMore).toBe(false);
     expect(last.nextCursor).toBeNull();
@@ -125,8 +125,10 @@ describe.each(subjects)('automations ($name)', (s) => {
 
   it('run refusals: 404, 403 capability_disabled, 422 not active, 400 body; none starts a run', async () => {
     await expect(s.client().automations.run('a0000000-0000-4000-8000-0000000000ff', runBody)).rejects.toBeInstanceOf(NotFoundError);
-    // Any automation that is not active, a draft included, is automation_paused.
-    for (const id of [PAUSED, DRAFT]) {
+    // Any automation that is not active is automation_paused; no fixture is a draft (the API
+    // serves none today), so the test adds one.
+    const draft = s.automations().addAutomation({ status: 'draft' });
+    for (const id of [PAUSED, draft.id]) {
       const err = await caught<ValidationError>(s.client().automations.run(id, runBody));
       expect(err).toBeInstanceOf(ValidationError);
       expect([err.status, err.code, err.details]).toEqual([422, 'validation_failed', { reason: AUTOMATION_PAUSED_REASON }]);

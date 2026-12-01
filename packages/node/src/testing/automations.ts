@@ -18,7 +18,10 @@ import { decodeKeysetCursor, invalidFields, isObject, keysetPage, parseLimit, qu
  *
  * - `...0001` "Payment follow-up", active, expects `call.dispositioned` with a sample payload;
  * - `...0002` "Old flow", paused: a run is 422 `validation_failed` (`automation_paused`);
- * - `...0003` "Draft flow", draft: the same.
+ * - `...0003` "Any event", active, no `event_names`: any event name starts it.
+ *
+ * No fixture is `draft`: the API reserves that status and serves none today. A test can still add
+ * one (`addAutomation({ status: 'draft' })`); a run of it is refused like a paused one.
  */
 export const FAKE_AUTOMATIONS: readonly Automation[] = deepFreeze([
   {
@@ -39,8 +42,8 @@ export const FAKE_AUTOMATIONS: readonly Automation[] = deepFreeze([
   },
   {
     id: 'a0000000-0000-4000-8000-000000000003',
-    name: 'Draft flow',
-    status: 'draft',
+    name: 'Any event',
+    status: 'active',
     event_names: null,
     sample_payload: null,
     updated_at: '2026-01-01T00:00:03.000Z',

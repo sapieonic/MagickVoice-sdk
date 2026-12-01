@@ -318,7 +318,10 @@ automations and runs each count from 1 after a reset:
 |---|---|---|
 | "Payment follow-up", active | `a0000000-0000-4000-8000-000000000001` | expects `call.dispositioned`; `sample_payload` `{ variables: { customer_name }, data: { disposition } }` |
 | "Old flow", paused | `a0000000-0000-4000-8000-000000000002` | a run is 422 `automation_paused` |
-| "Draft flow", draft | `a0000000-0000-4000-8000-000000000003` | the same (any automation not active) |
+| "Any event", active | `a0000000-0000-4000-8000-000000000003` | no `event_names`: any event name starts it |
+
+No fixture is `draft`: the API reserves that status and serves none today. `addAutomation({ status:
+'draft' })` adds one, and a run of it is 422 `automation_paused`, like any automation not active.
 
 - A run is checked in this order: the scope `automations.trigger`, the body (400 with
   `details.fields`: `event_name` letters, digits and `. _ : -`, 1 to 128; `variables` at most 50,

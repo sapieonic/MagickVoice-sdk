@@ -64,7 +64,7 @@ A runner in any language:
    the messaging routes, 404 `not_found` for anything else).
 
    The automation routes answer from `FAKE_AUTOMATIONS` (`docs/testing.md`): `a0000000-0000-4000-8000-000000000001`
-   active, `...0002` paused, `...0003` draft; listed newest `updated_at` first with `has_more`,
+   active, `...0002` paused, `...0003` active with no `event_names`; listed newest `updated_at` first with `has_more`,
    the cursor base64url (no padding) of `{"v":1,"k":[<updated_at>,<id>]}`. A run is checked in
    this order: scope `automations.trigger` (403), the body schema (400 with `details.fields`:
    `event_name` `[A-Za-z0-9_.:-]{1,128}`, `variables` at most 50 with names

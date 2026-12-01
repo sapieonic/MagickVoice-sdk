@@ -122,16 +122,6 @@ describe.each(subjects)('automations ($name)', (s) => {
     await expect(s.client().automationRuns.get('nope')).rejects.toBeInstanceOf(NotFoundError);
   });
 
-  it('after the 24 h window, the same key and body still answer the original run', async () => {
-    let now = NOW.getTime();
-    const f = new FakeMagickVoice({ now: () => new Date(now) });
-    const first = await f.automations.run(ACTIVE, runBody, { idempotencyKey: 'run_day' });
-    now += 24 * 60 * 60 * 1000 + 1;
-    const later = await f.automations.run(ACTIVE, runBody, { idempotencyKey: 'run_day' });
-    expect([later.id, later.idempotentReplayed]).toEqual([first.id, true]);
-    expect(f.automationState.runs).toHaveLength(1);
-  });
-
   it('run refusals: 404, 403 capability_disabled, 422 not active, 400 body; none starts a run', async () => {
     await expect(s.client().automations.run('a0000000-0000-4000-8000-0000000000ff', runBody)).rejects.toBeInstanceOf(NotFoundError);
     // Any automation that is not active, a draft included, is automation_paused.
@@ -306,6 +296,18 @@ describe.each(subjects)('events ($name)', (s) => {
     const [event] = s.events().events;
     const d = signedDelivery(event, FAKE_WEBHOOK_SECRET, { timestamp: NOW });
     expect(webhooks.verify(d.rawBody, d.headers, FAKE_WEBHOOK_SECRET, { now: NOW })).toEqual(event);
+  });
+});
+
+describe('automation runs over time (FakeMagickVoice)', () => {
+  it('after the 24 h window, the same key and body still answer the original run', async () => {
+    let now = NOW.getTime();
+    const f = new FakeMagickVoice({ now: () => new Date(now) });
+    const first = await f.automations.run(ACTIVE, runBody, { idempotencyKey: 'run_day' });
+    now += 24 * 60 * 60 * 1000 + 1;
+    const later = await f.automations.run(ACTIVE, runBody, { idempotencyKey: 'run_day' });
+    expect([later.id, later.idempotentReplayed]).toEqual([first.id, true]);
+    expect(f.automationState.runs).toHaveLength(1);
   });
 });
 

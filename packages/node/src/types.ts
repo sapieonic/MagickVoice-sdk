@@ -83,6 +83,7 @@ export type MessageEvent = EventEnvelope & { type: MessageEventType; version: 1;
 export type AutomationRunFinishedEvent = EventEnvelope & {
   type: 'automation_run.finished';
   version: 1;
+  /** `error` is always present: null on `succeeded`, as on the run itself. */
   data: Pick<AutomationRun, 'id' | 'automation_id' | 'error'> & {
     status: Extract<AutomationRunStatus, 'succeeded' | 'failed' | 'cancelled'>;
     finished_at: string;

@@ -1,0 +1,54 @@
+{
+  "name": "events_list_run_finished_succeeded",
+  "description": "A run that succeeds records automation_run.finished with error: null (always present, as on the run itself).",
+  "request": {
+    "method": "list_events"
+  },
+  "setup": [
+    {
+      "method": "run_automation",
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "body": {
+        "event_name": "call.dispositioned",
+        "variables": {
+          "customer_name": "Asha"
+        },
+        "data": {
+          "call_id": "call_1"
+        }
+      },
+      "options": {
+        "idempotency_key": "run_7"
+      }
+    }
+  ],
+  "after_setup": {
+    "run_status": {
+      "b0000000-0000-4000-8000-000000000001": {
+        "status": "succeeded"
+      }
+    }
+  },
+  "server": [],
+  "expect": {
+    "result": [
+      {
+        "id": "evt_fake_000001",
+        "type": "automation_run.finished",
+        "version": 1,
+        "occurred_at": "2026-01-02T00:00:00.000Z",
+        "account_id": "acc_fake_0001",
+        "idempotency_key": "run_7",
+        "data": {
+          "id": "b0000000-0000-4000-8000-000000000001",
+          "automation_id": "a0000000-0000-4000-8000-000000000001",
+          "status": "succeeded",
+          "error": null,
+          "finished_at": "2026-01-02T00:00:00.000Z",
+          "event_name": "call.dispositioned"
+        }
+      }
+    ]
+  },
+  "expect_attempts": 1
+}

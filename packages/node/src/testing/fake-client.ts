@@ -36,7 +36,7 @@ export type { FakeMethod } from './operations.js';
 export interface FakeCall {
   method: FakeMethod;
   options: RequestOptions | undefined;
-  /** `get` / `retrieve`: the id asked for. */
+  /** `get`: the id asked for. */
   id?: string;
   /** A list: the filters, plus `cursor` for a page after the first. */
   params?: Record<string, unknown>;

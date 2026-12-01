@@ -1,0 +1,13 @@
+{
+  "name": "messages_get_id_dot",
+  "description": "A message get refuses the id \".\" before sending (it would reach the list route).",
+  "request": {
+    "method": "get_message",
+    "id": "."
+  },
+  "server": [],
+  "expect": {
+    "config_error": true
+  },
+  "expect_attempts": 0
+}

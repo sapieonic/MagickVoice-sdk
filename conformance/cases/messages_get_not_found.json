@@ -1,8 +1,8 @@
 {
-  "name": "messages_retrieve_not_found",
+  "name": "messages_get_not_found",
   "description": "An unknown message id is 404 not_found.",
   "request": {
-    "method": "retrieve_message",
+    "method": "get_message",
     "id": "3e000000-0000-4000-8000-00000000ffff"
   },
   "server": [],

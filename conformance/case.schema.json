@@ -19,7 +19,7 @@
       "required": ["method"],
       "properties": {
         "method": {
-          "description": "me: GET /integrations/v1/me through the public method. post_test_echo: POST /integrations/v1/_test/echo through the SDK's low-level request (test-only route on the fake). list_connections, list_templates, list_messages: the public list method with params, walked to the end with the SDK's auto-pager. get_connection, get_template, retrieve_message: the public method with id. send_message: the public send with body.",
+          "description": "me: GET /integrations/v1/me through the public method. post_test_echo: POST /integrations/v1/_test/echo through the SDK's low-level request (test-only route on the fake). list_connections, list_templates, list_messages: the public list method with params, walked to the end with the SDK's auto-pager. get_connection, get_template, get_message: the public method with id. send_message: the public send with body.",
           "enum": [
             "me",
             "post_test_echo",
@@ -28,13 +28,13 @@
             "list_templates",
             "get_template",
             "send_message",
-            "retrieve_message",
+            "get_message",
             "list_messages"
           ]
         },
         "body": { "description": "JSON body for post_test_echo (default {}) and send_message." },
         "params": { "$ref": "#/$defs/listParams" },
-        "id": { "type": "string", "description": "The id for get_connection, get_template and retrieve_message." },
+        "id": { "type": "string", "description": "The id for get_connection, get_template and get_message." },
         "options": { "$ref": "#/$defs/requestOptions" },
         "override_headers": {
           "description": "Runner hook, for cases about the fake's own refusals: on every attempt the runner's transport replaces these request headers after the SDK built the request (lower-case names; a string sets the header, null removes it). Stands in for a client that does not follow the rules.",

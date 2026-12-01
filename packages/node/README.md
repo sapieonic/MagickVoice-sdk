@@ -15,7 +15,7 @@ const me = await mv.me();
 - `mv.connections.list(params?, options?)`, `mv.connections.get(id, options?)`
 - `mv.templates.list(params?, options?)`, `mv.templates.get(id, options?)`
 - `mv.messages.send(body, { idempotencyKey?, ... })` (resolves to `SentMessage`:
-  `idempotentReplayed`, `idempotencyKey`, `requestId`), `mv.messages.retrieve(id, options?)`,
+  `idempotentReplayed`, `idempotencyKey`, `requestId`), `mv.messages.get(id, options?)`,
   `mv.messages.list(params?, options?)`
 - Lists are lazy `PagePromise`s: `await` for the first `Page`, `for await` for every item.
 - Every method takes `{ idempotencyKey?, timeoutMs?, maxRetries?, signal? }`.

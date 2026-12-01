@@ -32,7 +32,7 @@ type CaseMethod =
   | 'list_templates'
   | 'get_template'
   | 'send_message'
-  | 'retrieve_message'
+  | 'get_message'
   | 'list_messages';
 interface CaseCall {
   method: CaseMethod;
@@ -128,8 +128,8 @@ async function invoke(mv: MagickVoice, call: CaseCall, options: RequestOptions):
       return one(await mv.connections.get(call.id!, options));
     case 'get_template':
       return one(await mv.templates.get(call.id!, options));
-    case 'retrieve_message':
-      return one(await mv.messages.retrieve(call.id!, options));
+    case 'get_message':
+      return one(await mv.messages.get(call.id!, options));
     case 'send_message': {
       const sent = await mv.messages.send(call.body as SendMessageParams, options);
       return { data: sent, requestId: sent.requestId, idempotentReplayed: sent.idempotentReplayed };

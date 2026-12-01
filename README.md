@@ -18,7 +18,7 @@ const message = await mv.messages.send(
   { connection_id, to: '+919876543210', template: { name: 'welcome', language: 'en' } },
   { idempotencyKey: `welcome-${customer.id}` },
 );
-const latest = await mv.messages.retrieve(message.id);
+const latest = await mv.messages.get(message.id);
 ```
 
 ## Docs

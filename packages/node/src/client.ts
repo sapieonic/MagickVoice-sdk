@@ -83,7 +83,7 @@ export class MagickVoice implements MagickVoiceClient {
   readonly connections: ConnectionsResource;
   /** The account's message templates: `list`, `get`. */
   readonly templates: TemplatesResource;
-  /** `send`, `retrieve`, `list`. */
+  /** `send`, `get`, `list`. */
   readonly messages: MessagesResource;
   readonly #apiKey: string;
   readonly #fetch: typeof fetch;

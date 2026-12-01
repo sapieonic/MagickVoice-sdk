@@ -108,18 +108,18 @@ describe('FakeMagickVoice messaging', () => {
     await expect(fake.messages.list()).resolves.toBeInstanceOf(Page);
   });
 
-  it('a test moves the status; retrieve and list see it', async () => {
+  it('a test moves the status; get and list see it', async () => {
     const fake = new FakeMagickVoice({ now: () => NOW });
     const { id } = await fake.messages.send(welcome);
     fake.messaging.setMessageStatus(id, 'delivered', { at: '2026-03-01T09:31:00Z' });
-    expect(await fake.messages.retrieve(id)).toMatchObject({
+    expect(await fake.messages.get(id)).toMatchObject({
       status: 'delivered',
       sent_at: '2026-03-01T09:31:00.000Z',
       delivered_at: '2026-03-01T09:31:00.000Z',
       updated_at: '2026-03-01T09:31:00.000Z',
     });
     expect((await fake.messages.list({ status: 'delivered' })).data.map((m) => m.id)).toEqual([id]);
-    await expect(fake.messages.retrieve('nope')).rejects.toMatchObject({ code: 'not_found' });
+    await expect(fake.messages.get('nope')).rejects.toMatchObject({ code: 'not_found' });
   });
 
   it('reset forgets calls, keys and messages', async () => {
@@ -363,7 +363,7 @@ describe('FakeMagickVoice reads need messaging.read', () => {
       () => fake.templates.list(),
       () => fake.templates.get(FAKE_TEMPLATES[0]!.id),
       () => fake.messages.list(),
-      () => fake.messages.retrieve('3e000000-0000-4000-8000-000000000001'),
+      () => fake.messages.get('3e000000-0000-4000-8000-000000000001'),
     ]) {
       await expect(call()).rejects.toMatchObject({ code: 'permission_denied', details: { required_scope: 'messaging.read' } });
     }
@@ -387,7 +387,7 @@ describe('both fakes take a queued error only after the scope and body checks', 
       () => client.templates.list(),
       () => client.templates.get(FAKE_TEMPLATES[0]!.id),
       () => client.messages.list(),
-      () => client.messages.retrieve('3e000000-0000-4000-8000-000000000001'),
+      () => client.messages.get('3e000000-0000-4000-8000-000000000001'),
     ]) {
       seen.push(await outcome(Promise.resolve(call())));
     }

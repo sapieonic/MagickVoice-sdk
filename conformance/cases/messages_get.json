@@ -1,8 +1,8 @@
 {
-  "name": "messages_retrieve",
-  "description": "messages.retrieve answers the Message and its current status.",
+  "name": "messages_get",
+  "description": "messages.get answers the Message and its current status.",
   "request": {
-    "method": "retrieve_message",
+    "method": "get_message",
     "id": "3e000000-0000-4000-8000-000000000001"
   },
   "setup": [

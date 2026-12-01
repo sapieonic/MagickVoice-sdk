@@ -44,7 +44,7 @@ const fake = new FakeMagickVoice({ now: () => new Date('2026-02-01T10:00:00Z') }
 const sent = await sendReminder(fake, reminder);          // your code, typed MagickVoiceClient
 expect(fake.messaging.messages).toHaveLength(1);
 fake.messaging.setMessageStatus(sent.id, 'delivered');
-await expect(fake.messages.retrieve(sent.id)).resolves.toMatchObject({ status: 'delivered' });
+await expect(fake.messages.get(sent.id)).resolves.toMatchObject({ status: 'delivered' });
 
 fake.failNext('validation_failed', { method: 'messages.send', details: { reason: 'rejected_by_provider' } });
 fake.messaging.setCredits(0);                              // the send after that is 402

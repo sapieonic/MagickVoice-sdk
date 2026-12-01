@@ -10,7 +10,7 @@ export type FakeMethod =
   | 'templates.list'
   | 'templates.get'
   | 'messages.send'
-  | 'messages.retrieve'
+  | 'messages.get'
   | 'messages.list';
 
 /** The `Retry-After` the API sends on a send's 429 when the messaging service gave none. */
@@ -91,7 +91,7 @@ export const OPERATIONS: readonly Operation[] = [
   { ...read, name: 'templates.list', pattern: /^\/integrations\/v1\/templates$/, handle: (ctx) => ctx.messaging.listTemplates(ctx.query) },
   { ...read, name: 'templates.get', pattern: /^\/integrations\/v1\/templates\/([^/]+)$/, handle: (ctx) => ctx.messaging.getTemplate(ctx.id!) },
   { ...read, name: 'messages.list', pattern: /^\/integrations\/v1\/messages$/, handle: (ctx) => ctx.messaging.listMessages(ctx.query) },
-  { ...read, name: 'messages.retrieve', pattern: /^\/integrations\/v1\/messages\/([^/]+)$/, handle: (ctx) => ctx.messaging.retrieveMessage(ctx.id!) },
+  { ...read, name: 'messages.get', pattern: /^\/integrations\/v1\/messages\/([^/]+)$/, handle: (ctx) => ctx.messaging.retrieveMessage(ctx.id!) },
   {
     name: 'messages.send',
     method: 'POST',

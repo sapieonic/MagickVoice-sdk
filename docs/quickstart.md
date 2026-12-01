@@ -65,7 +65,7 @@ const message = await mv.messages.send(
   },
   { idempotencyKey: `reminder-${reminder.id}` },
 );
-const latest = await mv.messages.retrieve(message.id); // queued, sent, delivered, read or failed
+const latest = await mv.messages.get(message.id); // queued, sent, delivered, read or failed
 ```
 
 See [messaging](messaging.md).

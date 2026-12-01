@@ -110,12 +110,15 @@ refused (422, 403, 404 or 402) as any send would be. See [retries and idempotenc
 ## Following the status
 
 ```ts
-const m = await mv.messages.retrieve(message.id);
+const m = await mv.messages.get(message.id);
 // m.status: queued -> sent -> delivered -> read, or failed
 if (m.status === 'failed') console.log(m.failure?.code); // e.g. outside_service_window
 
 for await (const m of mv.messages.list({ to: '+919876543210', status: 'failed' })) { ... }
 ```
+
+`messages.get` was `messages.retrieve` before 0.3 (renamed, a breaking change: replace the call;
+the arguments and the result are the same).
 
 Status only moves forward. `sent_at`, `delivered_at`, `read_at` and `failed_at` are set as it
 happens. Branch on `failure.code`, never on `failure.message`.

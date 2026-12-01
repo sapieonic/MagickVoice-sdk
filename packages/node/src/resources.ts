@@ -52,7 +52,7 @@ export interface TemplatesResource {
 export interface MessagesResource {
   /**
    * `POST /messages` (scope `messaging.send`): a template or free text to one E.164 number.
-   * Resolves when the API accepted it (201, status `queued`); follow it with `retrieve`.
+   * Resolves when the API accepted it (201, status `queued`); follow it with `get`.
    *
    * Sent with an `Idempotency-Key`: `options.idempotencyKey` when given, else a generated UUID.
    * Every retry of the call resends the same key, so the API never sends or charges twice. Pass
@@ -61,7 +61,7 @@ export interface MessagesResource {
    */
   send(body: SendMessageParams, options?: RequestOptions): Promise<SentMessage>;
   /** `GET /messages/{id}`: the message and its current status. */
-  retrieve(id: string, options?: RequestOptions): Promise<WithRequestId<Message>>;
+  get(id: string, options?: RequestOptions): Promise<WithRequestId<Message>>;
   /** `GET /messages`, newest first; filter by `connection_id`, `status` and `to`. */
   list(params?: ListMessagesParams, options?: RequestOptions): PagePromise<Message>;
 }
@@ -152,8 +152,8 @@ export class Messages implements MessagesResource {
     });
   }
 
-  async retrieve(id: string, options?: RequestOptions): Promise<WithRequestId<Message>> {
-    return getOne<Message>(this.#client, idPath('messages', id, 'messages.retrieve'), 'a Message', options);
+  async get(id: string, options?: RequestOptions): Promise<WithRequestId<Message>> {
+    return getOne<Message>(this.#client, idPath('messages', id, 'messages.get'), 'a Message', options);
   }
 
   list(params?: ListMessagesParams, options?: RequestOptions): PagePromise<Message> {

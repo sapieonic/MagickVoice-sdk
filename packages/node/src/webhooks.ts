@@ -153,6 +153,9 @@ function verify(
   if (typeof tolerance !== 'number' || !Number.isFinite(tolerance) || tolerance < 0) {
     throw new MagickVoiceConfigError('webhooks.verify: toleranceSec must be a number of seconds, 0 or more.');
   }
+  if (options.now !== undefined && !(options.now instanceof Date)) {
+    throw new MagickVoiceConfigError('webhooks.verify: now must be a valid Date.');
+  }
   const nowMs = options.now === undefined ? Date.now() : options.now.getTime();
   if (!Number.isFinite(nowMs)) throw new MagickVoiceConfigError('webhooks.verify: now must be a valid Date.');
 

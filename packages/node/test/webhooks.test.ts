@@ -209,6 +209,9 @@ describe('webhooks.verify', () => {
       expect(() => webhooks.verify(BODY, headers(), FAKE_WEBHOOK_SECRET, { toleranceSec })).toThrow(MagickVoiceConfigError);
     }
     expect(() => webhooks.verify(BODY, headers(), FAKE_WEBHOOK_SECRET, { now: new Date('x') })).toThrow(MagickVoiceConfigError);
+    for (const now of [Number(TS) * 1000, TS, null, {}] as never[]) {
+      expect(() => webhooks.verify(BODY, headers(), FAKE_WEBHOOK_SECRET, { now })).toThrow(MagickVoiceConfigError);
+    }
   });
 
   it('the test signer and the verifier agree, and the signer reproduces the pinned vector', () => {

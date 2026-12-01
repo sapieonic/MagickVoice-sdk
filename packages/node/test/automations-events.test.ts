@@ -185,6 +185,16 @@ describe.each(subjects)('automations ($name)', (s) => {
     }
   });
 
+  it("automationRuns.get answers only the integration that started the run; another's is 404", async () => {
+    const run = await s.client().automations.run(ACTIVE, runBody);
+    const other = structuredClone(FAKE_IDENTITY) as Me;
+    other.integration = { id: 'int_other', name: 'Other integration' };
+    s.setIdentity(other);
+    await expect(s.client().automationRuns.get(run.id)).rejects.toBeInstanceOf(NotFoundError);
+    s.setIdentity(structuredClone(FAKE_IDENTITY) as Me);
+    expect((await s.client().automationRuns.get(run.id)).id).toBe(run.id);
+  });
+
   it('scopes: automations.read for list/get/run status, automations.trigger to run, events.read for events', async () => {
     const me = structuredClone(FAKE_IDENTITY) as Me;
     me.scopes = ['messaging.read'];

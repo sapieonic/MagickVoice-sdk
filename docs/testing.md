@@ -336,6 +336,8 @@ No fixture is `draft`: the API reserves that status and serves none today. `addA
   as at the API, it is 202 with the run already `cancelled` (`error.code` `event_not_accepted`)
   and its `automation_run.finished` recorded. The same key and body again answer it
   (`idempotentReplayed`), after the 24 h window too.
+- A run belongs to the integration that started it (`identity.integration.id`, recorded on the
+  run): `automationRuns.get` from another integration is 404, as at the API.
 - The reads (`automations.list`, `automations.get`, `automationRuns.get`) are 403
   `capability_disabled` too when the identity's `automations` capability is `false`.
 - `automationState.addAutomation(partial)`, `updateAutomation(id, patch)`,

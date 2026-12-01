@@ -145,6 +145,7 @@ export const OPERATIONS: readonly Operation[] = [
     handle: (ctx) =>
       ctx.automations.startRun(ctx.id!, ctx.body as CheckedRunBody, {
         capabilities: ctx.identity.capabilities,
+        integrationId: ctx.identity.integration.id,
         sendKey: ctx.sendKey(),
         ...(ctx.idempotencyKey === undefined ? {} : { idempotencyKey: ctx.idempotencyKey }),
       }),
@@ -154,7 +155,11 @@ export const OPERATIONS: readonly Operation[] = [
     scope: 'automations.read',
     name: 'automationRuns.get',
     pattern: /^\/integrations\/v1\/automation-runs\/([^/]+)$/,
-    handle: (ctx) => ctx.automations.getAutomationRun(ctx.id!, { capabilities: ctx.identity.capabilities }),
+    handle: (ctx) =>
+      ctx.automations.getAutomationRun(ctx.id!, {
+        capabilities: ctx.identity.capabilities,
+        integrationId: ctx.identity.integration.id,
+      }),
   },
   {
     ...read,

@@ -64,6 +64,7 @@ interface ConformanceCase {
     run_status?: Record<string, { status: 'running' | 'succeeded' | 'failed' | 'cancelled'; error?: { code: string; message: string } }>;
     automations?: Record<string, unknown>[];
     events?: Record<string, unknown>[];
+    integration_id?: string;
   };
   expect_fake_state?: { credits?: number | null; message_count?: number };
   client_options?: { api_key?: string; timeout_ms?: number; max_retries?: number };
@@ -286,6 +287,10 @@ describe('conformance', () => {
       server.automationState.setRunStatus(id, move.status, move.error === undefined ? {} : { error: move.error as AutomationRunError });
     }
     for (const automation of c.after_setup?.automations ?? []) server.automationState.addAutomation(automation);
+    if (c.after_setup?.integration_id !== undefined) {
+      identity.integration = { ...identity.integration, id: c.after_setup.integration_id };
+      server.setIdentity(identity);
+    }
     for (const event of c.after_setup?.events ?? []) server.eventLog.add(event);
     const before = server.requests.length;
     delays.length = 0;

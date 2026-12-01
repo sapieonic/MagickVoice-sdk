@@ -137,6 +137,10 @@
             }
           }
         },
+        "integration_id": {
+          "type": "string",
+          "description": "The fake identity's integration.id from now on (the main request is another integration's)."
+        },
         "automations": {
           "type": "array",
           "description": "Automations added to the fake (addAutomation), in order: these fields over its defaults (active, event_names null, sample_payload null, the clock's updated_at).",

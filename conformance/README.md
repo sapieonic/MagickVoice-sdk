@@ -33,7 +33,7 @@ behaviour change in one SDK lands with a case here, and every SDK passes it befo
 | `request.params`, `request.id` | A list's filters and `limit` (the pager adds `cursor`), as given; the id of a get. |
 | `setup` | Calls made first, in order, with the same client and the same fields as `request`; their outcomes are not checked (a setup send may be refused on purpose). Every `expect_*` sees only the main request's requests and waits. |
 | `clock_advance_ms` | After `setup`, before the main request, the runner moves the fake's clock forward this much (the clock is fixed per case, see below). |
-| `after_setup` | Fake state changed after `setup` and `clock_advance_ms`, before the main request: `credits`, `connection_status` (connection id to `active` or `inactive`), `message_status` (message id to `{ status, failure? }`, the fake's `setMessageStatus`), `run_status` (run id to `{ status, error? }`, `setRunStatus`), `automations` (automations added, in order, `addAutomation`), `events` (events added to the feed, in order). |
+| `after_setup` | Fake state changed after `setup` and `clock_advance_ms`, before the main request: `credits`, `connection_status` (connection id to `active` or `inactive`), `message_status` (message id to `{ status, failure? }`, the fake's `setMessageStatus`), `run_status` (run id to `{ status, error? }`, `setRunStatus`), `automations` (automations added, in order, `addAutomation`), `integration_id` (the identity's `integration.id` from then on), `events` (events added to the feed, in order). |
 | `expect_fake_state` | After the main request: `credits` (sends left), `message_count` (messages the fake holds). |
 | `fake_state` | Set on the fake after the reset, before `setup`: `credits` (sends left before 402 `insufficient_credits`; null, the default, is unlimited), `scopes` (replaces the identity's) and `capabilities` (merged over `FAKE_IDENTITY`'s; only an explicit `false` turns one off). The runner serves `FAKE_IDENTITY` with those capabilities on every case. |
 | `request.options` | Per-call options: `idempotency_key`, `timeout_ms`, `max_retries`. |
@@ -77,7 +77,8 @@ A runner in any language:
    and ends at once, `cancelled` with `error.code` `event_not_accepted` (still 202, and its
    `automation_run.finished` is recorded). The reads (`GET /automations`, `/automations/{id}`,
    `/automation-runs/{id}`) are 403 `capability_disabled` too when `automations` is off. Run ids are
-   `b0000000-0000-4000-8000-` and a 12-digit count from 1 after the reset. Reads take scope
+   `b0000000-0000-4000-8000-` and a 12-digit count from 1 after the reset. A run belongs to the
+   integration that started it: `GET /automation-runs/{id}` from another integration is 404. Reads take scope
    `automations.read`, `GET /events` scope `events.read` (the fake identity holds all five scopes
    unless `fake_state.scopes` says otherwise).
 

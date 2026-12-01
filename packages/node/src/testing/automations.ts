@@ -93,6 +93,8 @@ export interface FakeRunContext {
   idempotencyKey?: string;
   /** As a send's: the same key and body after the 24 h window still answer the original run. */
   sendKey?: string;
+  /** The integration starting it (`identity.integration.id`): only it can read the run back. */
+  integrationId?: string;
 }
 
 /** As the API serves an automation: an empty `event_names` (any name) is `null`. Changes it in place. */
@@ -105,6 +107,8 @@ function asServed(automation: Automation): Automation {
 export interface FakeReadContext {
   /** The identity's capabilities: only an explicit `false` turns `automations` off (403). */
   capabilities?: Record<string, boolean>;
+  /** The integration reading (`identity.integration.id`): another integration's run is 404. */
+  integrationId?: string;
 }
 
 function capabilityOff(context: FakeReadContext): FakeRefusal | null {
@@ -160,6 +164,8 @@ export class FakeAutomations {
   #runs: AutomationRun[] = [];
   /** run id -> the Idempotency-Key it was started with. */
   readonly #keys = new Map<string, string>();
+  /** run id -> the integration that started it. */
+  readonly #runIntegrations = new Map<string, string | undefined>();
   /** run id -> the event_name it was started with. */
   readonly #eventNames = new Map<string, string>();
   /** sendKey -> the run it started (never expires, as the API's binding). */
@@ -187,6 +193,7 @@ export class FakeAutomations {
     this.#runs = [];
     this.#keys.clear();
     this.#eventNames.clear();
+    this.#runIntegrations.clear();
     this.#bindings.clear();
     this.#automationIds = 0;
     this.#runIds = 0;
@@ -324,7 +331,9 @@ export class FakeAutomations {
     const off = capabilityOff(context);
     if (off) return off;
     const run = this.#runs.find((r) => r.id === id);
-    return run ? { ok: true, value: structuredClone(run) } : refuse(404, 'not_found', 'No such automation run.');
+    // As the API: a run is the integration's that started it; another integration's is 404.
+    const mine = run !== undefined && this.#runIntegrations.get(run.id) === context.integrationId;
+    return run && mine ? { ok: true, value: structuredClone(run) } : refuse(404, 'not_found', 'No such automation run.');
   }
 
   /** `POST /automations/{id}/runs` for a body `validateRunBody` passed. */
@@ -353,6 +362,7 @@ export class FakeAutomations {
     this.#runs.push(run);
     if (context.idempotencyKey !== undefined) this.#keys.set(run.id, context.idempotencyKey);
     this.#eventNames.set(run.id, body.event_name);
+    this.#runIntegrations.set(run.id, context.integrationId);
     if (context.sendKey !== undefined) this.#bindings.set(context.sendKey, run);
     // As the API: an event name the automation's non-empty event_names does not list is recorded
     // and ends at once, cancelled with event_not_accepted (still a 202).

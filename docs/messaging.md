@@ -117,7 +117,7 @@ if (m.status === 'failed') console.log(m.failure?.code); // e.g. outside_service
 for await (const m of mv.messages.list({ to: '+919876543210', status: 'failed' })) { ... }
 ```
 
-`messages.get` was `messages.retrieve` before 0.3 (renamed, a breaking change: replace the call;
+`messages.get` was `messages.retrieve` until this release (renamed, a breaking change: replace the call;
 the arguments and the result are the same).
 
 Status only moves forward. `sent_at`, `delivered_at`, `read_at` and `failed_at` are set as it

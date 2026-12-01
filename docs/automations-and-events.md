@@ -1,6 +1,6 @@
 # Automations, events and signed deliveries
 
-New in 0.3. An integration key can start the account's automations, follow how their runs
+New in this release. An integration key can start the account's automations, follow how their runs
 went, and learn what happened to the messages it sent, either by reading the event feed or by
 receiving MagickVoice's signed deliveries at its webhook URL.
 

@@ -334,7 +334,7 @@ export class FakeAutomations {
     const off = capabilityOff(context);
     if (off) return off;
     if (automation.status !== 'active') {
-      return refuse(422, 'validation_failed', 'This automation is not active, so it cannot be run.', {
+      return refuse(422, 'validation_failed', 'This automation is paused. Switch it on before starting a run.', {
         reason: AUTOMATION_PAUSED_REASON,
       });
     }

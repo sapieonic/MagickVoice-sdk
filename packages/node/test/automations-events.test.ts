@@ -132,6 +132,7 @@ describe.each(subjects)('automations ($name)', (s) => {
       const err = await caught<ValidationError>(s.client().automations.run(id, runBody));
       expect(err).toBeInstanceOf(ValidationError);
       expect([err.status, err.code, err.details]).toEqual([422, 'validation_failed', { reason: AUTOMATION_PAUSED_REASON }]);
+      expect(err.message).toBe('This automation is paused. Switch it on before starting a run.');
     }
     const bad = await caught<ValidationError>(s.client().automations.run(ACTIVE, { event_name: '', variables: { a: 1 as never }, extra: 1 } as never));
     expect([bad.status, bad.code, bad.details]).toEqual([400, 'invalid_request', { fields: ['event_name', 'variables.a', '(body)'] }]);

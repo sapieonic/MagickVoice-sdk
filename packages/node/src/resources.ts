@@ -90,8 +90,10 @@ export interface AutomationsResource {
   get(id: string, options?: RequestOptions): Promise<WithRequestId<Automation>>;
   /**
    * `POST /automations/{id}/runs`: starts the automation for one event. Resolves when the API
-   * accepted it (202, status `queued`); follow it with `automationRuns.get`, or the signed
-   * `automation_run.finished` event.
+   * accepted it (202): status `queued`, or already `cancelled` with `error.code`
+   * `event_not_accepted` (the automation does not listen for this `event_name`) or
+   * `conditions_not_met` (its conditions did not match) when the run does nothing. Follow a queued
+   * run with `automationRuns.get`, or the signed `automation_run.finished` event.
    *
    * Sent with an `Idempotency-Key` (`options.idempotencyKey`, else a generated UUID), the same on
    * every retry: the same key and body again answer the original run (`idempotentReplayed`), never

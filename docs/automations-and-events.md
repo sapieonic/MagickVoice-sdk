@@ -1,6 +1,6 @@
 # Automations, events and signed deliveries
 
-New in this release. An integration key can start the account's automations, follow how their runs
+An integration key can start the account's automations, follow how their runs
 went, and learn what happened to the messages it sent, either by reading the event feed or by
 receiving MagickVoice's signed deliveries at its webhook URL.
 
@@ -27,7 +27,7 @@ const run = await mv.automations.run(
   { event_name: 'call.dispositioned', variables: { customer_name: 'Asha' }, data: { call_id: call.id } },
   { idempotencyKey: `run_${rule.id}_${call.id}` },
 );
-run.status;             // 'queued' (202)
+run.status;             // 'queued' (202), or 'cancelled' when the run does nothing (below)
 run.idempotentReplayed; // true when the same key and body were sent before
 ```
 
@@ -48,9 +48,10 @@ account; `list`, `get` and `automationRuns.get` answer it too) or `permission_de
 
 A run goes `queued` -> `running` -> `succeeded`, `failed` or `cancelled`; a failed or cancelled
 one has `error: { code, message }` (branch on `code`: `conditions_not_met`,
-`event_not_accepted`, `automation_paused`, `automation_deleted`, `cancelled`, `engine_error`; a
-run whose `event_name` the automation does not list is recorded and ends `cancelled` with
-`event_not_accepted`). Follow it with
+`event_not_accepted`, `automation_paused`, `automation_deleted`, `cancelled`, `engine_error`).
+A run that does nothing is still accepted (202) but answered already `cancelled`: `error.code`
+`event_not_accepted` when the automation does not list its `event_name`, `conditions_not_met`
+when the automation's conditions do not match it. Follow a run with
 `mv.automationRuns.get(run.id)`, or wait for its `automation_run.finished` event.
 
 ## Events

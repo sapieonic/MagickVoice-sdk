@@ -2,7 +2,7 @@
 
 `@magickvoice/sdk/testing` ships two fakes. Neither needs network access or a real key.
 
-## Changes in this release (breaking for tests)
+## Breaking changes for tests
 
 - `FakeMethod` `'messages.retrieve'` is now `'messages.get'` (the client method was renamed), and
   the new methods are `'automations.list'`, `'automations.get'`, `'automations.run'`,
@@ -336,7 +336,9 @@ No fixture is `draft`: the API reserves that status and serves none today. `addA
   when the automation's `event_names` is a non-empty list without the run's `event_name`: then,
   as at the API, it is 202 with the run already `cancelled` (`error.code` `event_not_accepted`)
   and its `automation_run.finished` recorded. The same key and body again answer it
-  (`idempotentReplayed`), after the 24 h window too.
+  (`idempotentReplayed`), after the 24 h window too. The fake does not evaluate an automation's
+  conditions, so it never answers `conditions_not_met` on its own; to test that path, move a run
+  there with `setRunStatus(id, 'cancelled', { error: 'conditions_not_met' })`.
 - A run belongs to the integration that started it (`identity.integration.id`, recorded on the
   run): `automationRuns.get` from another integration is 404, as at the API.
 - The reads (`automations.list`, `automations.get`, `automationRuns.get`) are 403

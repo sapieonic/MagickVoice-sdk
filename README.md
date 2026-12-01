@@ -4,7 +4,7 @@ Client libraries for the MagickVoice Integrations API (`/integrations/v1`).
 
 | Package | Path | Status |
 |---|---|---|
-| `@magickvoice/sdk` (Node.js 20+) | [`packages/node`](packages/node) | `me()`, connections, templates, messages (WhatsApp), automations and their runs, the event feed, `webhooks.verify`, errors, retries, idempotency, auto-paging lists, test fakes. This release renames `messages.retrieve` to `messages.get` (breaking) |
+| `@magickvoice/sdk` (Node.js 20+) | [`packages/node`](packages/node) | `me()`, connections, templates, messages (WhatsApp), automations and their runs, the event feed, `webhooks.verify`, errors, retries, idempotency, auto-paging lists, test fakes. `messages.retrieve` was renamed to `messages.get` (breaking) |
 | Python | `packages/python` | later; will pass the same [conformance cases](conformance) |
 
 ```ts

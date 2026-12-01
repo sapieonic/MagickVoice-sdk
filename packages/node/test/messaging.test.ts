@@ -103,7 +103,7 @@ describe('connections', () => {
     expect(server.requests).toHaveLength(1);
   });
 
-  it('messages.get replaces messages.retrieve (0.3, breaking): the old name is gone', async () => {
+  it('messages.retrieve was renamed to messages.get (breaking): the old name is gone', async () => {
     expect('retrieve' in mv.messages).toBe(false);
     expect((mv.messages as unknown as Record<string, unknown>).retrieve).toBeUndefined();
     expect(typeof mv.messages.get).toBe('function');

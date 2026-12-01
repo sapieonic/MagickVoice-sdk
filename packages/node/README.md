@@ -16,7 +16,7 @@ const me = await mv.me();
 - `mv.templates.list(params?, options?)`, `mv.templates.get(id, options?)`
 - `mv.messages.send(body, { idempotencyKey?, ... })` (resolves to `SentMessage`:
   `idempotentReplayed`, `idempotencyKey`, `requestId`), `mv.messages.get(id, options?)`,
-  `mv.messages.list(params?, options?)` (`get` was `retrieve` until this release)
+  `mv.messages.list(params?, options?)` (`messages.retrieve` was renamed to `messages.get`)
 - `mv.automations.list(params?)`, `mv.automations.get(id)`, `mv.automations.run(id, body, { idempotencyKey? })`,
   `mv.automationRuns.get(id)`, `mv.events.list({ after?, limit? })` (oldest first, stable cursor)
 - `webhooks.verify(rawBody, headers, secret, { toleranceSec? })` (also `mv.webhooks`): the typed event, or

@@ -15,11 +15,10 @@ export const MAX_WEBHOOK_SIGNATURES = 8;
 const TIMESTAMP = /^\d{1,12}$/;
 const HEX_SIGNATURE = /^[0-9a-f]{64}$/;
 const MESSAGE_EVENT_TYPES = ['message.sent', 'message.delivered', 'message.read', 'message.failed'] as const satisfies readonly MessageEventType[];
-const _KNOWN_EVENT_TYPES = [...MESSAGE_EVENT_TYPES, 'automation_run.finished'] as const satisfies readonly EventType[];
 const FINAL_RUN_STATUSES = ['succeeded', 'failed', 'cancelled'] as const satisfies readonly AutomationRunStatus[];
 type AssertNever<T extends never> = T;
 // Fails to compile when the spec adds an event type this file does not read.
-export type _EveryEventTypeRead = AssertNever<Exclude<EventType, (typeof _KNOWN_EVENT_TYPES)[number]>>;
+export type _EveryEventTypeRead = AssertNever<Exclude<EventType, (typeof MESSAGE_EVENT_TYPES)[number] | 'automation_run.finished'>>;
 
 /** A delivery's headers: a `Headers`, or Node's `req.headers` (any letter case). */
 export type WebhookHeaders = Headers | Readonly<Record<string, string | readonly string[] | undefined>>;

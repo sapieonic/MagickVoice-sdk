@@ -144,6 +144,26 @@ function listParams(params: unknown, method: string): Record<string, string | nu
   return { ...params } as Record<string, string | number | boolean | null | undefined>;
 }
 
+/**
+ * An idempotent POST: the caller's `Idempotency-Key`, or one the request generates, the same on
+ * every retry. Resolves to the created resource with its request id, replay flag and key.
+ */
+async function postIdempotent<T extends object>(
+  client: Requester,
+  path: string,
+  body: unknown,
+  what: string,
+  options: RequestOptions,
+): Promise<WithRequestId<T> & { readonly idempotentReplayed: boolean; readonly idempotencyKey: string }> {
+  const res = await client._request<unknown>({ method: 'POST', path, body }, options);
+  if (!hasStringId(res.data)) throw unexpectedBody(res, what);
+  return withMeta(res.data as T, {
+    requestId: res.requestId,
+    idempotentReplayed: res.idempotentReplayed,
+    idempotencyKey: res.idempotencyKey!,
+  });
+}
+
 async function getOne<T extends object>(
   client: Requester,
   path: string,
@@ -201,14 +221,7 @@ export class Messages implements MessagesResource {
 
   async send(body: SendMessageParams, options: RequestOptions = {}): Promise<SentMessage> {
     if (!isObject(body)) throw new MagickVoiceConfigError('messages.send(body): body must be an object.');
-    // The request sends the caller's key, or generates one for the POST, the same on every retry.
-    const res = await this.#client._request<unknown>({ method: 'POST', path: `${V1}/messages`, body }, options);
-    if (!hasStringId(res.data)) throw unexpectedBody(res, 'a Message');
-    return withMeta(res.data as Message, {
-      requestId: res.requestId,
-      idempotentReplayed: res.idempotentReplayed,
-      idempotencyKey: res.idempotencyKey!,
-    });
+    return postIdempotent<Message>(this.#client, `${V1}/messages`, body, 'a Message', options);
   }
 
   async get(id: string, options?: RequestOptions): Promise<WithRequestId<Message>> {
@@ -238,13 +251,7 @@ export class Automations implements AutomationsResource {
   async run(id: string, body: RunAutomationParams, options: RequestOptions = {}): Promise<StartedAutomationRun> {
     const path = runsPath(id);
     if (!isObject(body)) throw new MagickVoiceConfigError('automations.run(id, body): body must be an object.');
-    const res = await this.#client._request<unknown>({ method: 'POST', path, body }, options);
-    if (!hasStringId(res.data)) throw unexpectedBody(res, 'an AutomationRun');
-    return withMeta(res.data as AutomationRun, {
-      requestId: res.requestId,
-      idempotentReplayed: res.idempotentReplayed,
-      idempotencyKey: res.idempotencyKey!,
-    });
+    return postIdempotent<AutomationRun>(this.#client, path, body, 'an AutomationRun', options);
   }
 }
 

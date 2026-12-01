@@ -177,7 +177,7 @@ export interface paths {
         };
         /**
          * List the account's automations integrations can start
-         * @description The key's account's automations whose trigger is external.event, most recently updated first. Scope: automations.read.
+         * @description The key's account's automations whose trigger is external.event, newest first by creation (an automation edited while you page keeps its place). Scope: automations.read.
          */
         get: operations["listAutomations"];
         put?: never;

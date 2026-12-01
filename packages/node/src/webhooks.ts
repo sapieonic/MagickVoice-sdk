@@ -15,11 +15,11 @@ export const MAX_WEBHOOK_SIGNATURES = 8;
 const TIMESTAMP = /^\d{1,12}$/;
 const HEX_SIGNATURE = /^[0-9a-f]{64}$/;
 const MESSAGE_EVENT_TYPES = ['message.sent', 'message.delivered', 'message.read', 'message.failed'] as const satisfies readonly MessageEventType[];
-const KNOWN_EVENT_TYPES = [...MESSAGE_EVENT_TYPES, 'automation_run.finished'] as const satisfies readonly EventType[];
+const _KNOWN_EVENT_TYPES = [...MESSAGE_EVENT_TYPES, 'automation_run.finished'] as const satisfies readonly EventType[];
 const FINAL_RUN_STATUSES = ['succeeded', 'failed', 'cancelled'] as const satisfies readonly AutomationRunStatus[];
 type AssertNever<T extends never> = T;
 // Fails to compile when the spec adds an event type this file does not read.
-export type _EveryEventTypeRead = AssertNever<Exclude<EventType, (typeof KNOWN_EVENT_TYPES)[number]>>;
+export type _EveryEventTypeRead = AssertNever<Exclude<EventType, (typeof _KNOWN_EVENT_TYPES)[number]>>;
 
 /** A delivery's headers: a `Headers`, or Node's `req.headers` (any letter case). */
 export type WebhookHeaders = Headers | Readonly<Record<string, string | readonly string[] | undefined>>;
@@ -44,10 +44,14 @@ export interface WebhooksResource {
    * 3. the timestamp within `toleranceSec` of now, either way (`expired`);
    * 4. HMAC-SHA256 with the secret over `<timestamp>.<rawBody>` equal to one `v1`, compared in
    *    constant time (`mismatch`);
-   * 5. the body a JSON event envelope (`invalid_payload`).
+   * 5. the body JSON with the event envelope's base shape: `id`, `type`, `version`,
+   *    `occurred_at`, `account_id`, `idempotency_key` (a string or null) and a `data` object
+   *    (`invalid_payload`).
    *
-   * Nothing the body says is read before its signature verifies. Delivery is at least once:
-   * de-duplicate on the event's `id`.
+   * `data` is not checked against the event's type: narrow with `isMessageEvent` /
+   * `isAutomationRunFinishedEvent` (the same as for an `events.list` entry), and ignore what they
+   * do not accept. Nothing the body says is read before its signature verifies. Delivery is at
+   * least once: de-duplicate on the event's `id`.
    */
   verify(rawBody: string | Uint8Array, headers: WebhookHeaders, secret: string, options?: WebhookVerifyOptions): MagickVoiceEvent;
 }
@@ -98,8 +102,8 @@ function isEnvelope(value: unknown): value is Record<string, unknown> & MagickVo
     (value.version as number) >= 1 &&
     typeof value.occurred_at === 'string' &&
     typeof value.account_id === 'string' &&
-    (value.idempotency_key === null || value.idempotency_key === undefined || typeof value.idempotency_key === 'string') &&
-    'data' in value
+    (value.idempotency_key === null || typeof value.idempotency_key === 'string') &&
+    isObject(value.data)
   );
 }
 
@@ -124,14 +128,6 @@ export function isAutomationRunFinishedEvent(event: unknown): event is Automatio
   );
 }
 
-/** The event `value` is, or null: a known type at version 1 must have its data's shape; any other type or version is accepted as is. */
-function readEvent(value: unknown): MagickVoiceEvent | null {
-  if (!isEnvelope(value)) return null;
-  if (value.version === 1 && (KNOWN_EVENT_TYPES as readonly string[]).includes(value.type)) {
-    return isMessageEvent(value) || isAutomationRunFinishedEvent(value) ? value : null;
-  }
-  return value;
-}
 
 function verify(
   rawBody: string | Uint8Array,
@@ -183,9 +179,9 @@ function verify(
   } catch {
     throw new WebhookSignatureError('invalid_payload');
   }
-  const event = readEvent(value);
-  if (event === null) throw new WebhookSignatureError('invalid_payload');
-  return event;
+  // The base shape only: what the data holds is for the guards (isMessageEvent, ...).
+  if (!isEnvelope(value)) throw new WebhookSignatureError('invalid_payload');
+  return value;
 }
 
 /** `webhooks.verify(rawBody, headers, secret, { toleranceSec })`: see `WebhooksResource`. Needs no API key. */

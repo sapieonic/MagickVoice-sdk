@@ -154,8 +154,9 @@ the same key and body, `.`/`..` refused; the event feed paged with `after`, a pa
 finished run. `webhooks.verify` (`webhook_verify_*`): a good delivery, header names in any case,
 rotation (several `v1`), the tolerance's edge and the caller's own tolerance; `missing_headers`,
 `malformed` (no `t`, uppercase hex, `t` not the timestamp header), `expired` (past and future),
-`mismatch` (body changed, another secret), `invalid_payload` (not JSON, a known type without its
-data); an unknown type returned as is.
+`mismatch` (body changed, another secret), `invalid_payload` (not JSON, `data` not an object); an
+unknown type, and a known type whose data has another shape, returned as they are (narrowing is
+the guards' job, not `verify`'s).
 
 Messaging: a send's key bound to its message after the 24 h window (its checks still run
 first: an inactive connection is 422; then the same body replayed at no

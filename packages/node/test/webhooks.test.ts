@@ -124,7 +124,7 @@ describe('webhooks.verify', () => {
     expect(codeOf(() => webhooks.verify(JSON.stringify(JSON.parse(BODY), null, 1), headers(), FAKE_WEBHOOK_SECRET, { now: NOW }))).toBe('mismatch');
   });
 
-  it('invalid_payload: signed, but not a JSON event; a known type must have its data', () => {
+  it('invalid_payload: signed, but not JSON with the envelope base shape (a data object included)', () => {
     const verifySigned = (raw: string) => {
       const d = signWebhook(raw, FAKE_WEBHOOK_SECRET, { timestamp: NOW });
       return codeOf(() => webhooks.verify(d.rawBody, d.headers, FAKE_WEBHOOK_SECRET, { now: NOW }));
@@ -135,17 +135,31 @@ describe('webhooks.verify', () => {
     expect(verifySigned(JSON.stringify({ ...base, id: '' }))).toBe('invalid_payload');
     expect(verifySigned(JSON.stringify({ ...base, version: '1' }))).toBe('invalid_payload');
     expect(verifySigned(JSON.stringify({ ...base, account_id: 5 }))).toBe('invalid_payload');
-    expect(verifySigned(JSON.stringify({ ...base, data: { status: 'read' } }))).toBe('invalid_payload');
-    const run = { ...base, type: 'automation_run.finished', data: { id: 'r', automation_id: 'a', status: 'running' } };
-    expect(verifySigned(JSON.stringify(run))).toBe('invalid_payload');
-    expect(verifySigned(JSON.stringify({ ...run, data: { ...run.data, status: 'succeeded' } }))).toBe('none');
+    expect(verifySigned(JSON.stringify({ ...base, data: 'x' }))).toBe('invalid_payload');
+    expect(verifySigned(JSON.stringify({ ...base, data: null }))).toBe('invalid_payload');
+    expect(verifySigned(JSON.stringify({ ...base, data: [] }))).toBe('invalid_payload');
+    const { idempotency_key: _k, ...noKey } = base;
+    expect(verifySigned(JSON.stringify(noKey))).toBe('invalid_payload');
+  });
+
+  it('does not check data against the type: a known type with other data is returned, and the guards refuse it', () => {
+    const base = JSON.parse(BODY) as Record<string, unknown>;
+    for (const event of [
+      { ...base, data: { status: 'read' } },
+      { ...base, type: 'automation_run.finished', data: { id: 'r', automation_id: 'a', status: 'running' } },
+    ]) {
+      const d = signedDelivery(event, FAKE_WEBHOOK_SECRET, { timestamp: NOW });
+      const got = webhooks.verify(d.rawBody, d.headers, FAKE_WEBHOOK_SECRET, { now: NOW });
+      expect(got).toEqual(event);
+      expect(isMessageEvent(got) || isAutomationRunFinishedEvent(got)).toBe(false);
+    }
   });
 
   it('accepts a type or version it does not know (a newer API), as an UnknownEvent', () => {
     const base = JSON.parse(BODY) as Record<string, unknown>;
     for (const event of [
-      { ...base, type: 'call.finished', data: 'anything' },
-      { ...base, version: 2, data: null },
+      { ...base, type: 'call.finished', data: { anything: true } },
+      { ...base, version: 2, data: {} },
     ]) {
       const d = signedDelivery(event, FAKE_WEBHOOK_SECRET, { timestamp: NOW });
       const got: MagickVoiceEvent = webhooks.verify(d.rawBody, d.headers, FAKE_WEBHOOK_SECRET, { now: NOW });

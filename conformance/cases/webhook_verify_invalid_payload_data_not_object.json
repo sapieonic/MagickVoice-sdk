@@ -1,0 +1,27 @@
+{
+  "name": "webhook_verify_invalid_payload_data_not_object",
+  "description": "Signed, but its data is not an object: invalid_payload (the envelope's base shape).",
+  "request": {
+    "method": "verify_webhook",
+    "webhook": {
+      "raw_body": "{\"id\":\"evt_fake_000001\",\"type\":\"message.delivered\",\"version\":1,\"occurred_at\":\"2026-01-02T00:00:00.000Z\",\"account_id\":\"acc_fake_0001\",\"idempotency_key\":\"run_abc\",\"data\":\"not an object\"}",
+      "headers": {
+        "x-magick-timestamp": "1767312000",
+        "x-magick-signature": "t=1767312000,v1=925be6cdea8d96fc5392e8380479181a104f6964d46d90cb1a0b147ad9fcc60b",
+        "x-magick-delivery-id": "dlv_1"
+      },
+      "secret": "whsec_00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "now": "2026-01-02T00:00:00.000Z"
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "WebhookSignatureError",
+      "code": "invalid_payload",
+      "status": null,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 0
+}

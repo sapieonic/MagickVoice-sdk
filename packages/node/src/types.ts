@@ -93,7 +93,7 @@ export type AutomationRunFinishedEvent = EventEnvelope & {
   };
 };
 /** An event of a type or version this SDK does not know (a newer API's): accept it, ignore it. */
-export type UnknownEvent = EventEnvelope & { type: string; version: number; data: unknown };
+export type UnknownEvent = EventEnvelope & { type: string; version: number; data: Record<string, unknown> };
 /**
  * Every event, as `webhooks.verify` returns it and `events.list` pages it. Narrow with
  * `isMessageEvent` / `isAutomationRunFinishedEvent` (a plain `event.type` check cannot rule out

@@ -125,7 +125,7 @@ const WEBHOOK_SIGNATURE_MESSAGES: Record<WebhookSignatureErrorCode, string> = {
   malformed: 'The delivery\'s X-Magick-Signature or X-Magick-Timestamp header is malformed.',
   expired: 'The delivery\'s timestamp is outside the tolerance (too old, or too far in the future).',
   mismatch: 'The delivery\'s signature does not match: wrong secret, or the body was changed.',
-  invalid_payload: 'The delivery is signed, but its body is not a MagickVoice event.',
+  invalid_payload: 'The delivery is signed, but its body is not a MagickVoice event envelope.',
 };
 
 /**

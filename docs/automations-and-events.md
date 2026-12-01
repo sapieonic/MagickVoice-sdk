@@ -140,7 +140,11 @@ or `Uint8Array` (a parsed object is refused with `MagickVoiceConfigError`), the 
 | `malformed` | the signature is not `t=<seconds>,v1=<64 lowercase hex>` (up to 8 `v1`; other schemes ignored), or its `t` is not the timestamp header |
 | `expired` | the timestamp is more than `toleranceSec` from now, in the past **or the future** |
 | `mismatch` | no `v1` equals the HMAC (compared in constant time): a wrong secret, or a changed body |
-| `invalid_payload` | signed, but not a JSON event (or a known type without its data) |
+| `invalid_payload` | signed, but not JSON with the envelope's base shape: `id`, `type`, `version`, `occurred_at`, `account_id`, `idempotency_key` (string or null), a `data` object |
+
+`verify` checks the envelope only, never `data` against the event's type: a delivery that
+verifies is returned as it is, as an `events.list` entry is. Narrow it with `isMessageEvent` /
+`isAutomationRunFinishedEvent` and ignore what they do not accept.
 
 Nothing in the body is read before its signature verifies. Several `v1` values are accepted, so
 a secret being rotated can sign with both. The error carries no part of the body, the headers or

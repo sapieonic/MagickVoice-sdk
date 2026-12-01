@@ -1,6 +1,6 @@
 {
-  "name": "webhook_verify_invalid_payload_known_type",
-  "description": "Signed, a known type at version 1 whose data does not name its message: invalid_payload.",
+  "name": "webhook_verify_known_type_other_data",
+  "description": "Signed, a known type at version 1 whose data does not name its message: returned as it is (narrowing is the guards' job), not refused.",
   "request": {
     "method": "verify_webhook",
     "webhook": {
@@ -16,11 +16,16 @@
   },
   "server": [],
   "expect": {
-    "error": {
-      "class": "WebhookSignatureError",
-      "code": "invalid_payload",
-      "status": null,
-      "retryable": false
+    "result": {
+      "id": "evt_fake_000001",
+      "type": "message.delivered",
+      "version": 1,
+      "occurred_at": "2026-01-02T00:00:00.000Z",
+      "account_id": "acc_fake_0001",
+      "idempotency_key": "run_abc",
+      "data": {
+        "status": "delivered"
+      }
     }
   },
   "expect_attempts": 0

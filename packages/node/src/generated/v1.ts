@@ -475,7 +475,7 @@ export interface components {
              * @enum {string}
              */
             status: "active" | "paused" | "draft";
-            /** @description The event names the automation listens for; null: any. A run with another name is recorded and does nothing. */
+            /** @description The event names the automation listens for; null: any name (an automation saved with an empty list is served as null). A run with another name is recorded and does nothing. */
             event_names: string[] | null;
             /** @description An example of a run's body without its event name ({ variables?, data? }), set by the automation's author. */
             sample_payload: {

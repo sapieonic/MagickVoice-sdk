@@ -15,7 +15,8 @@ receiving MagickVoice's signed deliveries at its webhook URL.
 ## Automations
 
 Only automations that start on the generic **external event** trigger are listed: each one is
-`{ id, name, status, event_names, sample_payload, updated_at }`, `status` `active`, `paused` or
+`{ id, name, status, event_names, sample_payload, updated_at }`, newest first by creation (an
+automation edited while you page keeps its place), `status` `active`, `paused` or
 `draft` (reserved: the API serves none today; treat it as not startable). `event_names` lists the event names it listens for (null: any); `sample_payload` is an
 example run body without its event name, `{ variables?, data? }`, when its author set one.
 

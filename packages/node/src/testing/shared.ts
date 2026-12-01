@@ -71,8 +71,9 @@ const MICROS_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
 
 /**
  * An ISO timestamp as Master writes it into the automations cursor: UTC with microseconds
- * (`2026-01-01T00:00:01.000000Z`). Master's `updated_at` in a body has milliseconds; its cursor
- * has the database's microseconds, which the fake does not keep, so they are `000`.
+ * (`2026-01-01T00:00:01.000000Z`), from the automation's `created_at`. The fake's timestamps have
+ * milliseconds; Master's cursor has the database's microseconds, which the fake does not keep, so
+ * they are `000`.
  */
 export function microsTimestamp(iso: string): string {
   if (MICROS_TIMESTAMP.test(iso)) return iso;

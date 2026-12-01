@@ -100,6 +100,31 @@ describe.each(subjects)('automations ($name)', (s) => {
     await expect(s.client().automations.get('nope')).rejects.toBeInstanceOf(NotFoundError);
   });
 
+  it('list pages newest first by creation: an automation edited between pages neither jumps nor repeats', async () => {
+    const first = await s.client().automations.list({ limit: 1 });
+    expect(first.data.map((a) => a.id)).toEqual([ANY_EVENT]);
+    // Both the served one and the oldest are edited after the first page (updated_at becomes NOW).
+    s.automations().updateAutomation(ANY_EVENT, { name: 'Any event, edited' });
+    s.automations().updateAutomation(ACTIVE, { name: 'Payment follow-up, edited' });
+    const rest: string[] = [];
+    for await (const page of (await s.client().automations.list({ cursor: first.nextCursor!, limit: 1 })).pages()) {
+      rest.push(...page.data.map((a) => a.id));
+    }
+    expect(rest).toEqual([PAUSED, ACTIVE]);
+  });
+
+  it('the order is creation, not update: one added now but last edited long ago comes first', async () => {
+    const added = s.automations().addAutomation({ name: 'Edited long ago', updated_at: '2025-06-01T00:00:00.000Z' });
+    const page = await s.client().automations.list({ limit: 2 });
+    expect(page.data.map((a) => a.id)).toEqual([added.id, ANY_EVENT]);
+    const decoded = JSON.parse(Buffer.from(page.nextCursor!, 'base64url').toString('utf8')) as unknown;
+    expect(decoded).toEqual({ v: 1, k: ['2026-01-01T00:00:03.000000Z', ANY_EVENT] });
+    const first = await s.client().automations.list({ limit: 1 });
+    const key = JSON.parse(Buffer.from(first.nextCursor!, 'base64url').toString('utf8')) as unknown;
+    // The cursor carries the creation time (the fake's clock at addAutomation), never updated_at.
+    expect(key).toEqual({ v: 1, k: ['2026-02-01T10:00:00.000000Z', added.id] });
+  });
+
   it("list cursors are Master's: a microsecond UTC timestamp and a UUID, anything else 400 invalid_request", async () => {
     const page = await s.client().automations.list({ limit: 1 });
     const decoded = JSON.parse(Buffer.from(page.nextCursor!, 'base64url').toString('utf8')) as unknown;

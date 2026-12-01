@@ -14,7 +14,8 @@ import { decodeAutomationsCursor, invalidFields, isObject, keysetPage, microsTim
 // The automations and their runs behind both fakes, as the spec's automation routes describe them.
 
 /**
- * The automations the fake starts with (and returns to on `reset()`). Deeply frozen.
+ * The automations the fake starts with (and returns to on `reset()`). Deeply frozen. Each was
+ * created at its `updated_at` (the list pages newest first by creation, so `...0003` comes first).
  *
  * - `...0001` "Payment follow-up", active, expects `call.dispositioned` with a sample payload;
  * - `...0002` "Old flow", paused: a run is 422 `validation_failed` (`automation_paused`);
@@ -149,8 +150,8 @@ export function validateRunBody(body: unknown): FakeRefusal | null {
 }
 
 /**
- * The automations and runs behind both fakes: `GET /automations` (newest `updated_at` first,
- * keyset paging, `has_more`), `GET /automations/{id}`, `POST /automations/{id}/runs` and
+ * The automations and runs behind both fakes: `GET /automations` (newest first by creation,
+ * keyset paging on (creation time, id), `has_more`), `GET /automations/{id}`, `POST /automations/{id}/runs` and
  * `GET /automation-runs/{id}`. A run is checked in this order: the automation (404), the
  * `automations` capability (403 `capability_disabled`), `active` (422 `validation_failed`,
  * `details.reason` `automation_paused`); accepted, it is `queued`. Tests move it with
@@ -161,6 +162,12 @@ export class FakeAutomations {
   readonly #now: () => Date;
   readonly events: FakeEventLog;
   #automations: Automation[] = [];
+  /**
+   * automation id -> when it was created (ISO). The API pages on the IMMUTABLE `created_at`, which
+   * the wire `Automation` does not carry, so the fake keeps it beside: an automation it starts with
+   * was created at its `updated_at`, one added at the clock's time; an edit never moves it.
+   */
+  readonly #createdAt = new Map<string, string>();
   #runs: AutomationRun[] = [];
   /** run id -> the Idempotency-Key it was started with. */
   readonly #keys = new Map<string, string>();
@@ -190,6 +197,8 @@ export class FakeAutomations {
    */
   reset(): this {
     this.#automations = structuredClone(this.#initial);
+    this.#createdAt.clear();
+    for (const a of this.#automations) this.#createdAt.set(a.id, a.updated_at);
     this.#runs = [];
     this.#keys.clear();
     this.#eventNames.clear();
@@ -236,6 +245,7 @@ export class FakeAutomations {
     asServed(automation);
     if (this.#automations.some((a) => a.id === automation.id)) throw new RangeError(`The fake already has ${automation.id}.`);
     this.#automations.push(automation);
+    this.#createdAt.set(automation.id, this.#now().toISOString());
     return structuredClone(automation);
   }
 
@@ -249,6 +259,7 @@ export class FakeAutomations {
 
   removeAutomation(id: string): this {
     this.#automations.splice(this.#automations.indexOf(this.#find(id)), 1);
+    this.#createdAt.delete(id);
     return this;
   }
 
@@ -313,8 +324,9 @@ export class FakeAutomations {
         return invalidFields(['cursor'], 'cursor is not valid; pass back a next_cursor exactly as it was returned');
       }
     }
-    // Keyed like Master's cursor (`cursor_updated_at`: microseconds), so a cursor round-trips.
-    const page = keysetPage(this.#automations, (a) => microsTimestamp(a.updated_at), after, limit);
+    // Keyed like Master's cursor (`cursor_created_at`: microseconds), so a cursor round-trips. On
+    // the creation time, never `updated_at`: an automation edited between pages keeps its place.
+    const page = keysetPage(this.#automations, (a) => microsTimestamp(this.#createdAt.get(a.id)!), after, limit);
     return {
       ok: true,
       value: { data: structuredClone(page.served), next_cursor: page.nextCursor, has_more: page.hasMore },

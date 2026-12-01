@@ -84,7 +84,10 @@ export interface MessagesResource {
  * `automations.trigger`.
  */
 export interface AutomationsResource {
-  /** `GET /automations`. `await` it for the first page, or `for await` every automation. */
+  /**
+   * `GET /automations`, newest first by creation (an automation edited while you page keeps its
+   * place). `await` it for the first page, or `for await` every automation.
+   */
   list(params?: ListAutomationsParams, options?: RequestOptions): PagePromise<Automation>;
   /** `GET /automations/{id}`. Another account's id is `NotFoundError`. */
   get(id: string, options?: RequestOptions): Promise<WithRequestId<Automation>>;

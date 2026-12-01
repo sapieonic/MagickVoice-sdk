@@ -303,8 +303,9 @@ to cancel delayed answers.
 ## Automations, runs and events
 
 Both fakes also serve the automation routes and the event feed (see
-[automations and events](automations-and-events.md)): `GET /automations` (newest `updated_at`
-first, `has_more`), `GET /automations/{id}`, `POST /automations/{id}/runs` (202),
+[automations and events](automations-and-events.md)): `GET /automations` (newest first
+by creation, `has_more`: an automation edited while you page keeps its place; one the fake starts
+with was created at its `updated_at`, one added at the clock's time), `GET /automations/{id}`, `POST /automations/{id}/runs` (202),
 `GET /automation-runs/{id}`, `GET /events?after=&limit=`. `FAKE_IDENTITY` holds every scope
 (`messaging.send`, `messaging.read`, `automations.read`, `automations.trigger`, `events.read`);
 give the fake an identity without one to test the 403.

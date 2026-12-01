@@ -65,8 +65,11 @@ A runner in any language:
 
    The automation routes answer from `FAKE_AUTOMATIONS` (`docs/testing.md`): `a0000000-0000-4000-8000-000000000001`
    active, `...0002` paused, `...0003` active with no `event_names` (an automation added with
-   an empty `event_names` is served with `null`, as the API serves it); listed newest `updated_at` first with `has_more`,
-   the cursor base64url (no padding) of `{"v":1,"k":[<updated_at>,<id>]}`. A run is checked in
+   an empty `event_names` is served with `null`, as the API serves it); listed newest first by creation with `has_more`
+   (a fixture was created at its `updated_at`, an automation added in `after_setup` at the
+   clock's time; an edit never moves one), the cursor base64url (no padding) of
+   `{"v":1,"k":[<created_at>,<id>]}`, the creation time in UTC with microseconds
+   (`2026-01-01T00:00:03.000000Z`). A run is checked in
    this order: scope `automations.trigger` (403), the body schema (400 with `details.fields`:
    `event_name` `[A-Za-z0-9_.:-]{1,128}`, `variables` at most 50 with names
    `[A-Za-z0-9_]{1,64}` and text values up to 2000, `data` an object of at most 16 KiB, no other

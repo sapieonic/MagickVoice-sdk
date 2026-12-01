@@ -1,6 +1,6 @@
 {
   "name": "automations_list_paging",
-  "description": "automations.list pages newest first by updated_at with has_more, passing next_cursor back as cursor.",
+  "description": "automations.list pages newest first by creation with has_more, passing next_cursor back as cursor (the fixtures were created at their updated_at).",
   "request": {
     "method": "list_automations",
     "params": {

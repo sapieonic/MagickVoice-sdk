@@ -2,6 +2,19 @@
 
 `@magickvoice/sdk/testing` ships two fakes. Neither needs network access or a real key.
 
+## Changes in this release (breaking for tests)
+
+- `FakeMethod` `'messages.retrieve'` is now `'messages.get'` (the client method was renamed), and
+  the new methods are `'automations.list'`, `'automations.get'`, `'automations.run'`,
+  `'automationRuns.get'` and `'events.list'`. `fake.calls` records the new names.
+- `failNext(..., { method })` throws a `RangeError` for a method the fake does not have (an old
+  `'messages.retrieve'` included), instead of queueing an error no call would ever take.
+- `FAKE_IDENTITY.scopes` grew: `messaging.send`, `messaging.read`, `automations.read`,
+  `automations.trigger`, `events.read`. A test that compares it, or `me()`, whole must expect the
+  new scopes; give the fake an identity with fewer to test a 403.
+- `MagickVoiceClient` gained `automations`, `automationRuns`, `events` and `webhooks`. A
+  hand-written stand-in that implements the interface must add them (or use `FakeMagickVoice`).
+
 ## In-memory: `FakeMagickVoice`
 
 Same public methods as `MagickVoice` (both implement `MagickVoiceClient`), so type your code

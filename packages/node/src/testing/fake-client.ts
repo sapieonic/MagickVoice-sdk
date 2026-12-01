@@ -37,7 +37,7 @@ import { FakeEventLog } from './events.js';
 import { FakeIdempotencyStore, IDEMPOTENCY_KEY, IDEMPOTENCY_KEY_REUSED_MESSAGE, apiKeyHash, requestHash, sendKeyFor } from './idempotency.js';
 import { FakeMessaging } from './messaging.js';
 import type { FakeMessagingOptions, FakeOutcome, FakeRefusal } from './messaging.js';
-import { operationNamed, resolveOperation } from './operations.js';
+import { FAKE_METHODS, operationNamed, resolveOperation } from './operations.js';
 import type { FakeMethod, Operation } from './operations.js';
 import { FAKE_API_KEY, FAKE_IDENTITY } from './server.js';
 
@@ -163,6 +163,10 @@ export class FakeMagickVoice implements MagickVoiceClient {
    */
   failNext(error: MagickVoiceError | AnyErrorCode, init: FailNextInit = {}): this {
     const { method, ...rest } = init;
+    // A misspelt or renamed method (e.g. 'messages.retrieve') would leave the error queued for ever.
+    if (method !== undefined && !FAKE_METHODS.includes(method)) {
+      throw new RangeError(`failNext: unknown method ${JSON.stringify(method)}; one of ${FAKE_METHODS.join(', ')}.`);
+    }
     // A code is built when it is thrown, so a send's `rate_limited` can take the operation's
     // default Retry-After (30) when none is given.
     this.#errors.push(

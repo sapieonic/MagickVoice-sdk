@@ -248,6 +248,13 @@ describe('FakeMagickVoice: the replay window and a send s 429', () => {
     expect(fake.messaging.credits).toBe(0);
   });
 
+  it('failNext refuses a method the fake does not have (the old messages.retrieve included)', () => {
+    const fake = new FakeMagickVoice();
+    expect(() => fake.failNext('not_found', { method: 'messages.retrieve' as never })).toThrow(RangeError);
+    expect(() => fake.failNext('not_found', { method: 'nope' as never })).toThrow(/unknown method "nope"/);
+    expect(() => fake.failNext('not_found', { method: 'automationRuns.get' })).not.toThrow();
+  });
+
   it('failNext rate_limited defaults retryAfter to 30 on a send only', async () => {
     const fake = new FakeMagickVoice()
       .failNext('rate_limited', { method: 'messages.send' })

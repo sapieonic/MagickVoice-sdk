@@ -205,6 +205,11 @@ export function resolveOperation(
   return null;
 }
 
+/** The client methods the fakes answer, by name (`FakeMethod`), at run time. */
+export const FAKE_METHODS: readonly FakeMethod[] = Object.freeze(
+  OPERATIONS.filter((op) => !op.testOnly).map((op) => op.name as FakeMethod),
+);
+
 /** The operation the client method `name` calls. */
 export function operationNamed(name: FakeMethod): Operation {
   return OPERATIONS.find((op) => op.name === name)!;

@@ -1,0 +1,34 @@
+{
+  "name": "events_list_limit_blank",
+  "description": "events.list with a blank limit: 400 invalid_request naming limit (the feed does not read blank as unset, unlike the lists).",
+  "request": {
+    "method": "list_events",
+    "params": {
+      "limit": ""
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "invalid_request",
+      "status": 400,
+      "retryable": false,
+      "details": {
+        "fields": [
+          "limit"
+        ]
+      }
+    }
+  },
+  "expect_attempts": 1,
+  "expect_request_lines": [
+    {
+      "method": "GET",
+      "path": "/integrations/v1/events",
+      "query": {
+        "limit": ""
+      }
+    }
+  ]
+}

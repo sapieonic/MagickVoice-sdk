@@ -84,7 +84,8 @@ A runner in any language:
    `occurred_at` is the clock, `account_id` `acc_fake_0001`. Its cursor is base64url of
    `{"v":1,"s":<n>}` (the last served event's place); a page carries `has_more` and, even when it
    is false, a `next_cursor` to resume from (the `after` sent, or null, when it served nothing).
-   A page is 100 events unless `limit` says otherwise. A message sent with an `Idempotency-Key`
+   A page is 100 events unless `limit` says otherwise; a blank `limit` is 400 `invalid_request`
+   (`details.fields: ["limit"]`), where the lists read it as the default. A message sent with an `Idempotency-Key`
    records `message.<status>` on each status move (data: the message as it then is plus
    `message_id`; `idempotency_key`: the send's key); a run reaching `succeeded`, `failed` or
    `cancelled` records `automation_run.finished` (data: `id`, `automation_id`, `status`,

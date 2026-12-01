@@ -276,6 +276,8 @@ describe.each(subjects)('events ($name)', (s) => {
     for (let i = 0; i < 101; i += 1) s.events().add();
     const page = await s.client().events.list();
     expect([page.data.length, page.hasMore]).toEqual([100, true]);
+    const blank = await caught<ValidationError>(Promise.resolve(s.client().events.list({ limit: '' as never })));
+    expect([blank.status, blank.code, blank.details]).toEqual([400, 'invalid_request', { fields: ['limit'] }]);
   });
 
   it('serves a cursor older than what it still keeps (what is left after it), and refuses one it cannot read', async () => {

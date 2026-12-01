@@ -18,7 +18,8 @@ export function invalidFields(fields: string[], message = 'The request is not va
 
 /**
  * A positive whole number up to 100, as Master's `blankAsUnset(z.coerce.number().int().min(1).max(100)
- * .default(n))` reads it: blank or absent is `fallback` (25 on the lists, 100 on the events feed).
+ * .default(n))` reads it on the lists: blank or absent is `fallback` (25). The events feed passes 100
+ * for an absent `limit` and refuses a blank one itself (its query does not read blank as unset).
  */
 export function parseLimit(raw: string | undefined, fallback = 25): number | null {
   if (raw === undefined || raw.trim() === '') return fallback;

@@ -338,6 +338,8 @@ export class FakeMessaging {
   readonly #initial: Required<Omit<FakeMessagingOptions, 'now' | 'events'>>;
   /** The event feed `setMessageStatus` records `message.*` in. */
   readonly events: FakeEventLog;
+  /** Whether `events` is this instance's own log (none was given), which `reset()` then empties. */
+  readonly #ownsEvents: boolean;
   /** message id -> the Idempotency-Key it was sent with. */
   readonly #keys = new Map<string, string>();
   readonly #now: () => Date;
@@ -357,11 +359,16 @@ export class FakeMessaging {
       credits: options.credits ?? null,
     });
     this.#now = options.now ?? (() => new Date());
+    this.#ownsEvents = options.events === undefined;
     this.events = options.events ?? new FakeEventLog({ now: this.#now });
     this.reset();
   }
 
-  /** Back to the state it was built with. Ids restart, so a run after `reset()` repeats exactly. */
+  /**
+   * Back to the state it was built with. Ids restart, so a run after `reset()` repeats exactly.
+   * Empties `events` only when it is this instance's own log (a log passed in, as the fakes pass
+   * theirs, is the owner's to reset).
+   */
   reset(): this {
     const initial = structuredClone(this.#initial);
     this.#connections = collection(initial.connections);
@@ -371,6 +378,7 @@ export class FakeMessaging {
     this.#ids = 0;
     this.#bindings.clear();
     this.#keys.clear();
+    if (this.#ownsEvents) this.events.reset();
     return this;
   }
 

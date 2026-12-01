@@ -24,7 +24,8 @@ import {
   signedDelivery,
   startFakeServer,
 } from '../src/testing/index.js';
-import type { FakeAutomations, FakeEventLog, FakeMessaging, FakeServer } from '../src/testing/index.js';
+import { FakeAutomations, FakeEventLog, FakeMessaging } from '../src/testing/index.js';
+import type { FakeServer } from '../src/testing/index.js';
 import { caught, json, stubFetch } from './helpers/fetch.js';
 
 const NOW = new Date('2026-02-01T10:00:00.000Z');
@@ -308,6 +309,42 @@ describe('automation runs over time (FakeMagickVoice)', () => {
     const later = await f.automations.run(ACTIVE, runBody, { idempotencyKey: 'run_day' });
     expect([later.id, later.idempotentReplayed]).toEqual([first.id, true]);
     expect(f.automationState.runs).toHaveLength(1);
+  });
+});
+
+describe('standalone state resets', () => {
+  it('FakeAutomations: run ids and added automations each count from 1, after a reset too', () => {
+    const a = new FakeAutomations({ now: () => NOW });
+    for (let round = 0; round < 2; round += 1) {
+      expect(a.addAutomation().id).toBe('a0000000-0000-4000-8000-000001000001');
+      const run = a.startRun(ACTIVE, { event_name: 'call.dispositioned' });
+      expect(run.ok && run.value.id).toBe('b0000000-0000-4000-8000-000000000001');
+      a.reset();
+    }
+  });
+
+  it('a standalone FakeMessaging or FakeAutomations resets its own event log, never one passed in', async () => {
+    const own = new FakeMessaging({ now: () => NOW });
+    const sent = own.send(welcome, { idempotencyKey: 'k' });
+    own.setMessageStatus(sent.ok ? sent.value.id : '', 'sent');
+    expect(own.events.events).toHaveLength(1);
+    own.reset();
+    expect(own.events.events).toEqual([]);
+
+    const runs = new FakeAutomations({ now: () => NOW });
+    const run = runs.startRun(ACTIVE, { event_name: 'call.dispositioned' });
+    runs.setRunStatus(run.ok ? run.value.id : '', 'succeeded');
+    expect(runs.events.events).toHaveLength(1);
+    runs.reset();
+    expect(runs.events.events).toEqual([]);
+
+    const shared = new FakeEventLog({ now: () => NOW });
+    const m = new FakeMessaging({ now: () => NOW, events: shared });
+    const a = new FakeAutomations({ now: () => NOW, events: shared });
+    shared.add();
+    m.reset();
+    a.reset();
+    expect(shared.events).toHaveLength(1);
   });
 });
 

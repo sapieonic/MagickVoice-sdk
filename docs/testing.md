@@ -310,7 +310,9 @@ give the fake an identity without one to test the 403.
 
 State, on `fake.automationState` / `server.automationState` (a `FakeAutomations`) and
 `fake.eventLog` / `server.eventLog` (a `FakeEventLog`, shared with `messaging`); both are reset
-with the fake:
+with the fake. A `FakeMessaging` or `FakeAutomations` built on its own keeps a log of its own,
+which its `reset()` empties; one given a log (`{ events }`) leaves that log to its owner. Added
+automations and runs each count from 1 after a reset:
 
 | `FAKE_AUTOMATIONS` | id | |
 |---|---|---|

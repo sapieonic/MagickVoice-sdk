@@ -155,23 +155,33 @@ export class FakeAutomations {
   readonly #eventNames = new Map<string, string>();
   /** sendKey -> the run it started (never expires, as the API's binding). */
   readonly #bindings = new Map<string, AutomationRun>();
-  #ids = 0;
+  /** Counters for `addAutomation` and for runs, each from 1 after a reset. */
+  #automationIds = 0;
+  #runIds = 0;
+  /** Whether `events` is this instance's own log (none was given), which `reset()` then empties. */
+  readonly #ownsEvents: boolean;
 
   constructor(options: FakeAutomationsOptions = {}) {
     this.#initial = structuredClone(options.automations ?? (FAKE_AUTOMATIONS as Automation[]));
     this.#now = options.now ?? (() => new Date());
+    this.#ownsEvents = options.events === undefined;
     this.events = options.events ?? new FakeEventLog({ now: this.#now });
     this.reset();
   }
 
-  /** Back to the automations it was built with, no runs, ids restarting. Does not touch `events`. */
+  /**
+   * Back to the automations it was built with, no runs, ids restarting. Empties `events` only when
+   * it is this instance's own log (a log passed in is the owner's to reset).
+   */
   reset(): this {
     this.#automations = structuredClone(this.#initial);
     this.#runs = [];
     this.#keys.clear();
     this.#eventNames.clear();
     this.#bindings.clear();
-    this.#ids = 0;
+    this.#automationIds = 0;
+    this.#runIds = 0;
+    if (this.#ownsEvents) this.events.reset();
     return this;
   }
 
@@ -196,8 +206,8 @@ export class FakeAutomations {
 
   /** Adds an automation (defaults: active, a fresh UUID id, no event names). Returns a copy. */
   addAutomation(init: Partial<Automation> = {}): Automation {
-    let n = ++this.#ids;
-    while (this.#automations.some((a) => a.id === uuidFor('a0000000', 1_000_000 + n))) n = ++this.#ids;
+    let n = ++this.#automationIds;
+    while (this.#automations.some((a) => a.id === uuidFor('a0000000', 1_000_000 + n))) n = ++this.#automationIds;
     const automation: Automation = {
       id: uuidFor('a0000000', 1_000_000 + n),
       name: `Fake automation ${n}`,
@@ -319,8 +329,8 @@ export class FakeAutomations {
     }
     const bound = context.sendKey === undefined ? undefined : this.#bindings.get(context.sendKey);
     if (bound !== undefined) return { ok: true, value: structuredClone(bound), replayed: true };
-    let n = ++this.#ids;
-    while (this.#runs.some((r) => r.id === uuidFor('b0000000', n))) n = ++this.#ids;
+    let n = ++this.#runIds;
+    while (this.#runs.some((r) => r.id === uuidFor('b0000000', n))) n = ++this.#runIds;
     const run: AutomationRun = {
       id: uuidFor('b0000000', n),
       automation_id: automation.id,

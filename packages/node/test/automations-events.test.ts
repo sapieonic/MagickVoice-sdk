@@ -301,6 +301,17 @@ describe('list bodies with has_more', () => {
     expect(stub.calls).toHaveLength(1);
   });
 
+  it('a last page (has_more: false) may hand back the cursor it was asked with: the walk ends cleanly', async () => {
+    const { stub, mv: c } = client([
+      json(200, { data: [{ id: 'e1' }], next_cursor: 'c1', has_more: true }),
+      json(200, { data: [], next_cursor: 'c1', has_more: false }),
+    ]);
+    const ids: string[] = [];
+    for await (const e of c.events.list()) ids.push(e.id);
+    expect(ids).toEqual(['e1']);
+    expect(stub.calls).toHaveLength(2);
+  });
+
   it('next_cursor may be left out when has_more is given', async () => {
     const { mv: c } = client([json(200, { data: [{ id: 'a1' }], has_more: false })]);
     const page = await c.automations.list();

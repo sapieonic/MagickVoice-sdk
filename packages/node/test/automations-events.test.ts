@@ -162,6 +162,9 @@ describe.each(subjects)('automations ($name)', (s) => {
     const any = s.automations().addAutomation({ event_names: null });
     expect((await s.client().automations.run(any.id, { event_name: 'whatever' })).status).toBe('queued');
     const empty = s.automations().addAutomation({ event_names: [] });
+    expect(empty.event_names).toBeNull();
+    expect((await s.client().automations.get(empty.id)).event_names).toBeNull();
+    expect(s.automations().updateAutomation(ANY_EVENT, { event_names: [] }).event_names).toBeNull();
     expect((await s.client().automations.run(empty.id, { event_name: 'whatever' })).status).toBe('queued');
   });
 

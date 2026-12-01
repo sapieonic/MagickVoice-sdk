@@ -33,7 +33,7 @@ behaviour change in one SDK lands with a case here, and every SDK passes it befo
 | `request.params`, `request.id` | A list's filters and `limit` (the pager adds `cursor`), as given; the id of a get. |
 | `setup` | Calls made first, in order, with the same client and the same fields as `request`; their outcomes are not checked (a setup send may be refused on purpose). Every `expect_*` sees only the main request's requests and waits. |
 | `clock_advance_ms` | After `setup`, before the main request, the runner moves the fake's clock forward this much (the clock is fixed per case, see below). |
-| `after_setup` | Fake state changed after `setup` and `clock_advance_ms`, before the main request: `credits`, `connection_status` (connection id to `active` or `inactive`), `message_status` (message id to `{ status, failure? }`, the fake's `setMessageStatus`), `run_status` (run id to `{ status, error? }`, `setRunStatus`), `events` (events added to the feed, in order). |
+| `after_setup` | Fake state changed after `setup` and `clock_advance_ms`, before the main request: `credits`, `connection_status` (connection id to `active` or `inactive`), `message_status` (message id to `{ status, failure? }`, the fake's `setMessageStatus`), `run_status` (run id to `{ status, error? }`, `setRunStatus`), `automations` (automations added, in order, `addAutomation`), `events` (events added to the feed, in order). |
 | `expect_fake_state` | After the main request: `credits` (sends left), `message_count` (messages the fake holds). |
 | `fake_state` | Set on the fake after the reset, before `setup`: `credits` (sends left before 402 `insufficient_credits`; null, the default, is unlimited), `scopes` (replaces the identity's) and `capabilities` (merged over `FAKE_IDENTITY`'s; only an explicit `false` turns one off). The runner serves `FAKE_IDENTITY` with those capabilities on every case. |
 | `request.options` | Per-call options: `idempotency_key`, `timeout_ms`, `max_retries`. |
@@ -64,7 +64,8 @@ A runner in any language:
    the messaging routes, 404 `not_found` for anything else).
 
    The automation routes answer from `FAKE_AUTOMATIONS` (`docs/testing.md`): `a0000000-0000-4000-8000-000000000001`
-   active, `...0002` paused, `...0003` active with no `event_names`; listed newest `updated_at` first with `has_more`,
+   active, `...0002` paused, `...0003` active with no `event_names` (an automation added with
+   an empty `event_names` is served with `null`, as the API serves it); listed newest `updated_at` first with `has_more`,
    the cursor base64url (no padding) of `{"v":1,"k":[<updated_at>,<id>]}`. A run is checked in
    this order: scope `automations.trigger` (403), the body schema (400 with `details.fields`:
    `event_name` `[A-Za-z0-9_.:-]{1,128}`, `variables` at most 50 with names

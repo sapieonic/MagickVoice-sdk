@@ -137,6 +137,11 @@
             }
           }
         },
+        "automations": {
+          "type": "array",
+          "description": "Automations added to the fake (addAutomation), in order: these fields over its defaults (active, event_names null, sample_payload null, the clock's updated_at).",
+          "items": { "type": "object" }
+        },
         "events": {
           "type": "array",
           "description": "Events added to the fake's feed, in order: these fields over its defaults (a fresh evt_fake_ id, version 1, the clock's occurred_at, account_id acc_fake_0001, idempotency_key null, data {}).",

@@ -1,0 +1,29 @@
+{
+  "name": "automations_get_empty_event_names_null",
+  "description": "An automation saved with an empty event_names is served with event_names null (any name), as the API serves it.",
+  "request": {
+    "method": "get_automation",
+    "id": "a0000000-0000-4000-8000-0000000000e0"
+  },
+  "after_setup": {
+    "automations": [
+      {
+        "id": "a0000000-0000-4000-8000-0000000000e0",
+        "name": "Empty names",
+        "event_names": []
+      }
+    ]
+  },
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "a0000000-0000-4000-8000-0000000000e0",
+      "name": "Empty names",
+      "status": "active",
+      "event_names": null,
+      "sample_payload": null,
+      "updated_at": "2026-01-02T00:00:00.000Z"
+    }
+  },
+  "expect_attempts": 1
+}

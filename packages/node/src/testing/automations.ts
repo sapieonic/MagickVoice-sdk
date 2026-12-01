@@ -95,6 +95,12 @@ export interface FakeRunContext {
   sendKey?: string;
 }
 
+/** As the API serves an automation: an empty `event_names` (any name) is `null`. Changes it in place. */
+function asServed(automation: Automation): Automation {
+  if (Array.isArray(automation.event_names) && automation.event_names.length === 0) automation.event_names = null;
+  return automation;
+}
+
 /** What a read of automations or runs knows about the request (the fakes pass it). */
 export interface FakeReadContext {
   /** The identity's capabilities: only an explicit `false` turns `automations` off (403). */
@@ -165,7 +171,7 @@ export class FakeAutomations {
   readonly #ownsEvents: boolean;
 
   constructor(options: FakeAutomationsOptions = {}) {
-    this.#initial = structuredClone(options.automations ?? (FAKE_AUTOMATIONS as Automation[]));
+    this.#initial = structuredClone(options.automations ?? (FAKE_AUTOMATIONS as Automation[])).map(asServed);
     this.#now = options.now ?? (() => new Date());
     this.#ownsEvents = options.events === undefined;
     this.events = options.events ?? new FakeEventLog({ now: this.#now });
@@ -220,6 +226,7 @@ export class FakeAutomations {
       updated_at: this.#now().toISOString(),
       ...structuredClone(init),
     };
+    asServed(automation);
     if (this.#automations.some((a) => a.id === automation.id)) throw new RangeError(`The fake already has ${automation.id}.`);
     this.#automations.push(automation);
     return structuredClone(automation);
@@ -229,6 +236,7 @@ export class FakeAutomations {
   updateAutomation(id: string, patch: Partial<Omit<Automation, 'id'>>): Automation {
     const automation = this.#find(id);
     Object.assign(automation, structuredClone(patch), { updated_at: patch.updated_at ?? this.#now().toISOString() });
+    asServed(automation);
     return structuredClone(automation);
   }
 
@@ -349,7 +357,7 @@ export class FakeAutomations {
     // As the API: an event name the automation's non-empty event_names does not list is recorded
     // and ends at once, cancelled with event_not_accepted (still a 202).
     const names = automation.event_names;
-    if (names !== null && names.length > 0 && !names.includes(body.event_name)) {
+    if (names !== null && !names.includes(body.event_name)) {
       return { ok: true, value: this.setRunStatus(run.id, 'cancelled', { error: 'event_not_accepted' }) };
     }
     return { ok: true, value: structuredClone(run) };

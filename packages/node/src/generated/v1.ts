@@ -471,7 +471,7 @@ export interface components {
             id: string;
             name: string;
             /**
-             * @description active: runs can be started. paused: switched off; a start is refused (422). draft: not yet in use.
+             * @description active: runs can be started. paused: switched off; a start is refused (422 validation_failed, details.reason automation_paused). draft: RESERVED, never served today; treat it as not startable.
              * @enum {string}
              */
             status: "active" | "paused" | "draft";

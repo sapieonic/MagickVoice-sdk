@@ -247,6 +247,12 @@ describe.each(subjects)('events ($name)', (s) => {
     expect(resumed.data.map((e) => e.id)).toEqual(['evt_fake_000006']);
   });
 
+  it('a page is 100 events unless limit says otherwise', async () => {
+    for (let i = 0; i < 101; i += 1) s.events().add();
+    const page = await s.client().events.list();
+    expect([page.data.length, page.hasMore]).toEqual([100, true]);
+  });
+
   it('refuses a cursor it cannot read, and one older than what it still keeps', async () => {
     s.events().add();
     s.events().add();

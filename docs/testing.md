@@ -323,8 +323,13 @@ with the fake:
   names `[A-Za-z0-9_]{1,64}`, values text up to 2000; `data` an object of at most 16 KiB; no
   other field), the `Idempotency-Key` rules, the automation (404), the
   `automations` capability (403 `capability_disabled`, only an explicit `false`), `active` (422
-  `validation_failed`, `details.reason` `automation_paused`). Accepted, it is `queued`;
-  the same key and body again answer it (`idempotentReplayed`), after the 24 h window too.
+  `validation_failed`, `details.reason` `automation_paused`). Accepted, it is `queued`, except
+  when the automation's `event_names` is a non-empty list without the run's `event_name`: then,
+  as at the API, it is 202 with the run already `cancelled` (`error.code` `event_not_accepted`)
+  and its `automation_run.finished` recorded. The same key and body again answer it
+  (`idempotentReplayed`), after the 24 h window too.
+- The reads (`automations.list`, `automations.get`, `automationRuns.get`) are 403
+  `capability_disabled` too when the identity's `automations` capability is `false`.
 - `automationState.addAutomation(partial)`, `updateAutomation(id, patch)`,
   `removeAutomation(id)`; `runs`, `getRun(id)`, `lastRun()`.
 - `automationState.setRunStatus(id, status, { error?, at? })`: `queued` -> `running` ->

@@ -3,7 +3,7 @@ export type { FailNextInit, FakeCall, FakeMagickVoiceOptions, FakeMethod } from 
 export { FAKE_CONNECTIONS, FAKE_TEMPLATES, FakeMessaging } from './messaging.js';
 export type { FakeMessagingOptions, FakeOutcome, FakeRefusal, FakeSendContext, MessageStatusChange } from './messaging.js';
 export { AUTOMATION_PAUSED_REASON, FAKE_AUTOMATIONS, FakeAutomations, validateRunBody } from './automations.js';
-export type { CheckedRunBody, FakeAutomationsOptions, FakeRunContext, RunStatusChange } from './automations.js';
+export type { CheckedRunBody, FakeAutomationsOptions, FakeReadContext, FakeRunContext, RunStatusChange } from './automations.js';
 export { FAKE_ACCOUNT_ID, FakeEventLog } from './events.js';
 export type { FakeEventLogOptions } from './events.js';
 export { FAKE_WEBHOOK_SECRET, signWebhook, signedDelivery } from './webhooks.js';

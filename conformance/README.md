@@ -71,7 +71,11 @@ A runner in any language:
    `[A-Za-z0-9_]{1,64}` and text values up to 2000, `data` an object of at most 16 KiB, no other
    field), then the key's rules, then the automation (404), the `automations` capability (403
    `capability_disabled`), `active` (422 `validation_failed`, `details.reason`
-   `automation_paused`); accepted, 202 and the run `queued`. Run ids are
+   `automation_paused`); accepted, 202 and the run `queued`, unless the automation's
+   `event_names` is a non-empty list without the run's `event_name`: then the run is recorded
+   and ends at once, `cancelled` with `error.code` `event_not_accepted` (still 202, and its
+   `automation_run.finished` is recorded). The reads (`GET /automations`, `/automations/{id}`,
+   `/automation-runs/{id}`) are 403 `capability_disabled` too when `automations` is off. Run ids are
    `b0000000-0000-4000-8000-` and a 12-digit count from 1 after the reset. Reads take scope
    `automations.read`, `GET /events` scope `events.read` (the fake identity holds all five scopes
    unless `fake_state.scopes` says otherwise).

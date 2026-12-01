@@ -155,6 +155,39 @@ describe.each(subjects)('automations ($name)', (s) => {
     expect(s.automations().runs).toEqual([]);
   });
 
+  it('an event name the automation does not list: 202, the run recorded cancelled with event_not_accepted', async () => {
+    const run = await s.client().automations.run(ACTIVE, { ...runBody, event_name: 'campaign.paused' }, { idempotencyKey: 'run_na' });
+    expect(run).toMatchObject({
+      status: 'cancelled',
+      error: { code: 'event_not_accepted', message: 'The automation does not listen for this event name, so it did nothing.' },
+      finished_at: NOW.toISOString(),
+    });
+    expect(s.events().events.map((e) => [e.type, e.idempotency_key, (e.data as { status: string }).status])).toEqual([
+      ['automation_run.finished', 'run_na', 'cancelled'],
+    ]);
+    // No event_names (null) or an empty list: any name is accepted.
+    const any = s.automations().addAutomation({ event_names: null });
+    expect((await s.client().automations.run(any.id, { event_name: 'whatever' })).status).toBe('queued');
+    const empty = s.automations().addAutomation({ event_names: [] });
+    expect((await s.client().automations.run(empty.id, { event_name: 'whatever' })).status).toBe('queued');
+  });
+
+  it('the automations capability off: the reads are 403 capability_disabled too', async () => {
+    const run = await s.client().automations.run(ACTIVE, runBody);
+    const me = structuredClone(FAKE_IDENTITY) as Me;
+    me.capabilities = { ...me.capabilities, automations: false };
+    s.setIdentity(me);
+    for (const call of [
+      () => s.client().automations.list(),
+      () => s.client().automations.get(ACTIVE),
+      () => s.client().automationRuns.get(run.id),
+    ]) {
+      const err = await caught<PermissionDeniedError>(Promise.resolve(call()));
+      expect(err).toBeInstanceOf(PermissionDeniedError);
+      expect([err.status, err.code, err.details]).toEqual([403, 'capability_disabled', { capability: 'automations' }]);
+    }
+  });
+
   it('scopes: automations.read for list/get/run status, automations.trigger to run, events.read for events', async () => {
     const me = structuredClone(FAKE_IDENTITY) as Me;
     me.scopes = ['messaging.read'];

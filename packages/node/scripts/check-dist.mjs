@@ -70,7 +70,10 @@ for (const [label, sdk, testing] of [
     for await (const _c of mv.connections.list({ limit: 1 })) n += 1;
     assert.equal(n, testing.FAKE_CONNECTIONS.length, `${label}: auto-paging`);
     // Phase 3: a run, its finish, and the event feed paged with after.
-    const run = await mv.automations.run(testing.FAKE_AUTOMATIONS[0].id, { event_name: 'x' }, { idempotencyKey: `run-${label}` });
+    // An event name the automation listens for, then the moves the API makes: running, then succeeded.
+    const run = await mv.automations.run(testing.FAKE_AUTOMATIONS[0].id, { event_name: 'call.dispositioned' }, { idempotencyKey: `run-${label}` });
+    assert.equal(run.status, 'queued', `${label}: automations.run`);
+    server.automationState.setRunStatus(run.id, 'running');
     server.automationState.setRunStatus(run.id, 'succeeded');
     assert.equal((await mv.automationRuns.get(run.id)).status, 'succeeded', `${label}: automationRuns.get`);
     const types = [];

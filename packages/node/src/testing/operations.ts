@@ -124,14 +124,14 @@ export const OPERATIONS: readonly Operation[] = [
     scope: 'automations.read',
     name: 'automations.list',
     pattern: /^\/integrations\/v1\/automations$/,
-    handle: (ctx) => ctx.automations.listAutomations(ctx.query),
+    handle: (ctx) => ctx.automations.listAutomations(ctx.query, { capabilities: ctx.identity.capabilities }),
   },
   {
     ...read,
     scope: 'automations.read',
     name: 'automations.get',
     pattern: /^\/integrations\/v1\/automations\/([^/]+)$/,
-    handle: (ctx) => ctx.automations.getAutomation(ctx.id!),
+    handle: (ctx) => ctx.automations.getAutomation(ctx.id!, { capabilities: ctx.identity.capabilities }),
   },
   {
     name: 'automations.run',
@@ -154,7 +154,7 @@ export const OPERATIONS: readonly Operation[] = [
     scope: 'automations.read',
     name: 'automationRuns.get',
     pattern: /^\/integrations\/v1\/automation-runs\/([^/]+)$/,
-    handle: (ctx) => ctx.automations.getAutomationRun(ctx.id!),
+    handle: (ctx) => ctx.automations.getAutomationRun(ctx.id!, { capabilities: ctx.identity.capabilities }),
   },
   {
     ...read,

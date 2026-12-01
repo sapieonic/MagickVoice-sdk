@@ -92,6 +92,18 @@ export interface FakeRunContext {
   sendKey?: string;
 }
 
+/** What a read of automations or runs knows about the request (the fakes pass it). */
+export interface FakeReadContext {
+  /** The identity's capabilities: only an explicit `false` turns `automations` off (403). */
+  capabilities?: Record<string, boolean>;
+}
+
+function capabilityOff(context: FakeReadContext): FakeRefusal | null {
+  return context.capabilities?.automations === false
+    ? refuse(403, 'capability_disabled', 'Automations are not enabled for this account.', { capability: 'automations' })
+    : null;
+}
+
 /** A run body `validateRunBody` passed. */
 export interface CheckedRunBody {
   event_name: string;
@@ -263,7 +275,9 @@ export class FakeAutomations {
   // ── What the fakes answer ────────────────────────────────────────────────
 
   /** `GET /automations` (`cursor`, `limit`). */
-  listAutomations(query: Record<string, string>): FakeOutcome<ListResponse<Automation>> {
+  listAutomations(query: Record<string, string>, context: FakeReadContext = {}): FakeOutcome<ListResponse<Automation>> {
+    const off = capabilityOff(context);
+    if (off) return off;
     const fields = queryProblems(query, ['cursor', 'limit']);
     if (query.cursor !== undefined && (query.cursor === '' || query.cursor.length > 1024)) fields.push('cursor');
     if (fields.length > 0) return invalidFields(fields);
@@ -294,12 +308,16 @@ export class FakeAutomations {
     };
   }
 
-  getAutomation(id: string): FakeOutcome<Automation> {
+  getAutomation(id: string, context: FakeReadContext = {}): FakeOutcome<Automation> {
+    const off = capabilityOff(context);
+    if (off) return off;
     const automation = this.#automations.find((a) => a.id === id);
     return automation ? { ok: true, value: structuredClone(automation) } : refuse(404, 'not_found', 'No such automation.');
   }
 
-  getAutomationRun(id: string): FakeOutcome<AutomationRun> {
+  getAutomationRun(id: string, context: FakeReadContext = {}): FakeOutcome<AutomationRun> {
+    const off = capabilityOff(context);
+    if (off) return off;
     const run = this.#runs.find((r) => r.id === id);
     return run ? { ok: true, value: structuredClone(run) } : refuse(404, 'not_found', 'No such automation run.');
   }
@@ -308,9 +326,8 @@ export class FakeAutomations {
   startRun(automationId: string, body: CheckedRunBody, context: FakeRunContext = {}): FakeOutcome<AutomationRun> {
     const automation = this.#automations.find((a) => a.id === automationId);
     if (!automation) return refuse(404, 'not_found', 'No such automation.');
-    if (context.capabilities?.automations === false) {
-      return refuse(403, 'capability_disabled', 'Automations are not enabled for this account.', { capability: 'automations' });
-    }
+    const off = capabilityOff(context);
+    if (off) return off;
     if (automation.status !== 'active') {
       return refuse(422, 'validation_failed', 'This automation is not active, so it cannot be run.', {
         reason: AUTOMATION_PAUSED_REASON,
@@ -332,6 +349,12 @@ export class FakeAutomations {
     if (context.idempotencyKey !== undefined) this.#keys.set(run.id, context.idempotencyKey);
     this.#eventNames.set(run.id, body.event_name);
     if (context.sendKey !== undefined) this.#bindings.set(context.sendKey, run);
+    // As the API: an event name the automation's non-empty event_names does not list is recorded
+    // and ends at once, cancelled with event_not_accepted (still a 202).
+    const names = automation.event_names;
+    if (names !== null && names.length > 0 && !names.includes(body.event_name)) {
+      return { ok: true, value: this.setRunStatus(run.id, 'cancelled', { error: 'event_not_accepted' }) };
+    }
     return { ok: true, value: structuredClone(run) };
   }
 

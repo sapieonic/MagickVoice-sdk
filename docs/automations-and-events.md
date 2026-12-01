@@ -41,7 +41,7 @@ a retried call never starts a second run: the same key and body answer the origi
 key with another body is `ConflictError` `idempotency_key_reused`. Pass your own key whenever the
 call itself may be repeated (a job retry, a restart). Refusals: `NotFoundError` (no such
 automation, or one on another trigger), `PermissionDeniedError` `capability_disabled` (automations switched off for the
-account) or `permission_denied` (the scope), `ValidationError` 422 `validation_failed` with
+account; `list`, `get` and `automationRuns.get` answer it too) or `permission_denied` (the scope), `ValidationError` 422 `validation_failed` with
 `details.reason` `automation_paused` (any automation that is not `active`, a draft included),
 `ValidationError` 400 for a body that is not
 `{ event_name, variables?, data? }` as above.

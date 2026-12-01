@@ -1,0 +1,26 @@
+{
+  "name": "automation_runs_get_capability_disabled",
+  "description": "With the automations capability off, automationRuns.get is 403 capability_disabled (before the 404).",
+  "request": {
+    "method": "get_automation_run",
+    "id": "b0000000-0000-4000-8000-000000000001"
+  },
+  "fake_state": {
+    "capabilities": {
+      "automations": false
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "PermissionDeniedError",
+      "code": "capability_disabled",
+      "status": 403,
+      "retryable": false,
+      "details": {
+        "capability": "automations"
+      }
+    }
+  },
+  "expect_attempts": 1
+}

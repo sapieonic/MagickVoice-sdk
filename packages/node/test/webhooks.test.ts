@@ -51,7 +51,7 @@ describe('webhooks.verify', () => {
     expect(webhooks.verify(BODY, new Headers(headers() as Record<string, string>), FAKE_WEBHOOK_SECRET, { now: NOW }).id).toBe('evt_1');
     const upper = { 'X-Magick-Timestamp': TS, 'X-Magick-Signature': `t=${TS},v1=${SIG}` };
     expect(webhooks.verify(BODY, upper, FAKE_WEBHOOK_SECRET, { now: NOW }).id).toBe('evt_1');
-    // A one-element array is Node's shape for a header sent once.
+    // An array of one value (as `req.headersDistinct` gives a header sent once) is that value.
     expect(webhooks.verify(BODY, headers({ 'x-magick-signature': [`t=${TS},v1=${SIG}`] }), FAKE_WEBHOOK_SECRET, { now: NOW }).id).toBe('evt_1');
   });
 
@@ -61,13 +61,23 @@ describe('webhooks.verify', () => {
     expect(new FakeMagickVoice().webhooks).toBe(webhooks);
   });
 
-  it('missing_headers: either header absent, empty, or sent twice', () => {
+  it('missing_headers: either header absent, empty, or an array of more than one value', () => {
     expect(codeOf(() => webhooks.verify(BODY, headers({ 'x-magick-timestamp': undefined }), FAKE_WEBHOOK_SECRET, { now: NOW }))).toBe('missing_headers');
     expect(codeOf(() => webhooks.verify(BODY, headers({ 'x-magick-signature': undefined }), FAKE_WEBHOOK_SECRET, { now: NOW }))).toBe('missing_headers');
     expect(codeOf(() => webhooks.verify(BODY, headers({ 'x-magick-signature': '' }), FAKE_WEBHOOK_SECRET, { now: NOW }))).toBe('missing_headers');
     expect(codeOf(() => webhooks.verify(BODY, {}, FAKE_WEBHOOK_SECRET, { now: NOW }))).toBe('missing_headers');
     const twice = headers({ 'x-magick-signature': [`t=${TS},v1=${SIG}`, `t=${TS},v1=${SIG}`] });
     expect(codeOf(() => webhooks.verify(BODY, twice, FAKE_WEBHOOK_SECRET, { now: NOW }))).toBe('missing_headers');
+  });
+
+  it('malformed: a header sent twice and joined with ", " (Node req.headers, Headers)', () => {
+    const sig = `t=${TS},v1=${SIG}`;
+    const joined = headers({ 'x-magick-signature': `${sig}, ${sig}` });
+    expect(codeOf(() => webhooks.verify(BODY, joined, FAKE_WEBHOOK_SECRET, { now: NOW }))).toBe('malformed');
+    const h = new Headers(headers() as Record<string, string>);
+    h.append('x-magick-timestamp', TS);
+    expect(h.get('x-magick-timestamp')).toBe(`${TS}, ${TS}`);
+    expect(codeOf(() => webhooks.verify(BODY, h, FAKE_WEBHOOK_SECRET, { now: NOW }))).toBe('malformed');
   });
 
   it('malformed: the signature header or the timestamp is not the agreed shape', () => {

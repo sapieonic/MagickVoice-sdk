@@ -38,7 +38,9 @@ export interface WebhooksResource {
    * does not verify. Pass the body **exactly as received** (the raw bytes or their text, never a
    * re-serialised object), the request's headers and your integration's signing secret. In order:
    *
-   * 1. `X-Magick-Timestamp` and `X-Magick-Signature` present, once each (`missing_headers`);
+   * 1. `X-Magick-Timestamp` and `X-Magick-Signature` present and not empty (`missing_headers`;
+   *    also for an array of more than one value). A header sent twice and joined with `", "`, as
+   *    Node's `req.headers` and `Headers` join it, fails step 2 instead (`malformed`);
    * 2. the signature `t=<unix seconds>,v1=<64 lowercase hex>` (several `v1` allowed, up to 8;
    *    other schemes ignored), its `t` equal to the timestamp header (`malformed`);
    * 3. the timestamp within `toleranceSec` of now, either way (`expired`);
@@ -64,7 +66,8 @@ function headerOf(headers: WebhookHeaders, name: string): string | null {
     const key = Object.keys(record).find((k) => k.toLowerCase() === name);
     value = key === undefined ? undefined : record[key];
   }
-  // A header given twice is not one delivery's.
+  // An array of more than one value (a header sent twice, kept apart) is not one delivery's.
+  // Node's req.headers and Headers join a repeat with ", " instead, which step 2 reads as malformed.
   if (Array.isArray(value)) return value.length === 1 ? (value[0] as string) : null;
   return typeof value === 'string' ? value : null;
 }

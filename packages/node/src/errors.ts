@@ -121,7 +121,7 @@ export const WEBHOOK_SIGNATURE_ERROR_CODES: readonly WebhookSignatureErrorCode[]
 ]);
 
 const WEBHOOK_SIGNATURE_MESSAGES: Record<WebhookSignatureErrorCode, string> = {
-  missing_headers: 'The delivery has no X-Magick-Timestamp or X-Magick-Signature header (or one of them twice).',
+  missing_headers: 'The delivery has no X-Magick-Timestamp or X-Magick-Signature header (or one is empty, or more than one value).',
   malformed: 'The delivery\'s X-Magick-Signature or X-Magick-Timestamp header is malformed.',
   expired: 'The delivery\'s timestamp is outside the tolerance (too old, or too far in the future).',
   mismatch: 'The delivery\'s signature does not match: wrong secret, or the body was changed.',

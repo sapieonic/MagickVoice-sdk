@@ -137,8 +137,8 @@ or `Uint8Array` (a parsed object is refused with `MagickVoiceConfigError`), the 
 
 | `WebhookSignatureError` `code` | When |
 |---|---|
-| `missing_headers` | `X-Magick-Timestamp` or `X-Magick-Signature` absent, empty, or sent twice |
-| `malformed` | the signature is not `t=<seconds>,v1=<64 lowercase hex>` (up to 8 `v1`; other schemes ignored), or its `t` is not the timestamp header |
+| `missing_headers` | `X-Magick-Timestamp` or `X-Magick-Signature` absent or empty, or given as an array of more than one value |
+| `malformed` | a header sent twice and joined with `", "` (as Node's `req.headers` and `Headers` join it); the signature is not `t=<seconds>,v1=<64 lowercase hex>` (up to 8 `v1`; other schemes ignored), or its `t` is not the timestamp header |
 | `expired` | the timestamp is more than `toleranceSec` from now, in the past **or the future** |
 | `mismatch` | no `v1` equals the HMAC (compared in constant time): a wrong secret, or a changed body |
 | `invalid_payload` | signed, but not JSON with the envelope's base shape: `id`, `type`, `version`, `occurred_at`, `account_id`, `idempotency_key` (string or null), a `data` object |

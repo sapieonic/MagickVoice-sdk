@@ -40,6 +40,18 @@ describe('package.json', () => {
     }
   });
 
+  it('user docs do not pin features to version numbers (release-please picks them)', () => {
+    const root = new URL('../../../', import.meta.url);
+    const docs = readdirSync(new URL('docs/', root)).filter((f) => f.endsWith('.md')).map((f) => `docs/${f}`);
+    for (const file of ['README.md', 'packages/node/README.md', ...docs]) {
+      let text = readFileSync(new URL(file, root), 'utf8');
+      // The root README's "Releasing" section explains release-please's own version rules.
+      if (file === 'README.md') text = text.split('## Releasing')[0]!;
+      expect(text, file).not.toMatch(/\b(?:new in|before|since|until|in|as of) v?\d+\.\d+(?:\.\d+)?\b/i);
+      expect(text, file).not.toMatch(/\|\s*v?\d+\.\d+(?:\.\d+)?:/);
+    }
+  });
+
   it('the generated types exist', () => {
     expect(existsSync(new URL('../src/generated/v1.ts', import.meta.url))).toBe(true);
   });

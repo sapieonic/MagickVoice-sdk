@@ -1,0 +1,25 @@
+{
+  "name": "events_list_permission_denied",
+  "description": "events.list without the events.read scope: 403 permission_denied naming it.",
+  "request": {
+    "method": "list_events"
+  },
+  "fake_state": {
+    "scopes": [
+      "messaging.read"
+    ]
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "PermissionDeniedError",
+      "code": "permission_denied",
+      "status": 403,
+      "retryable": false,
+      "details": {
+        "required_scope": "events.read"
+      }
+    }
+  },
+  "expect_attempts": 1
+}

@@ -1,0 +1,51 @@
+{
+  "name": "automations_list_has_more_without_next_cursor",
+  "description": "A list page may leave next_cursor out when it sends has_more: false; the walk ends there.",
+  "request": {
+    "method": "list_automations"
+  },
+  "server": [
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_a"
+      },
+      "body": {
+        "data": [
+          {
+            "id": "a0000000-0000-4000-8000-000000000001",
+            "name": "Payment follow-up",
+            "status": "active",
+            "event_names": [
+              "call.dispositioned"
+            ],
+            "sample_payload": {
+              "customer_name": "Asha",
+              "disposition": "interested"
+            },
+            "updated_at": "2026-01-01T00:00:01.000Z"
+          }
+        ],
+        "has_more": false
+      }
+    }
+  ],
+  "expect": {
+    "result": [
+      {
+        "id": "a0000000-0000-4000-8000-000000000001",
+        "name": "Payment follow-up",
+        "status": "active",
+        "event_names": [
+          "call.dispositioned"
+        ],
+        "sample_payload": {
+          "customer_name": "Asha",
+          "disposition": "interested"
+        },
+        "updated_at": "2026-01-01T00:00:01.000Z"
+      }
+    ]
+  },
+  "expect_attempts": 1
+}

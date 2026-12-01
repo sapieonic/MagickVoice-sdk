@@ -14,6 +14,9 @@ import {
   requestHash,
   sendKeyFor,
 } from './idempotency.js';
+import { FakeAutomations } from './automations.js';
+import type { FakeAutomationsOptions } from './automations.js';
+import { FakeEventLog } from './events.js';
 import { FakeMessaging, deepFreeze } from './messaging.js';
 import type { FakeMessagingOptions, FakeRefusal } from './messaging.js';
 import { resolveOperation } from './operations.js';
@@ -29,7 +32,7 @@ export const FAKE_API_KEY = 'mvk_live_0123456789abcdef0123456789abcdef01234567';
 export const FAKE_IDENTITY: Readonly<Me> = deepFreeze({
   integration: { id: 'int_fake_0001', name: 'Fake integration' },
   key: { id: 'key_fake_0001', prefix: FAKE_API_KEY.slice(0, 15) },
-  scopes: ['messaging.send', 'messaging.read'],
+  scopes: ['messaging.send', 'messaging.read', 'automations.read', 'automations.trigger', 'events.read'],
   account: { id: 'acc_fake_0001', name: 'Fake account' },
   tenant: { id: 'ten_fake_0001', name: 'Fake tenant' },
   // Master's governance catalog keys (dotted), as /me reports them.
@@ -137,8 +140,12 @@ export interface FakeServerOptions {
    * The messaging state: connections, templates, messages, credits (default `FAKE_CONNECTIONS`,
    * `FAKE_TEMPLATES`, no messages, unlimited credits). Scripted through `handler.messaging`.
    */
-  messaging?: Omit<FakeMessagingOptions, 'now'>;
-  /** The clock for the timestamps the fake writes (messages) and the 24 h window. Default `() => new Date()`. */
+  messaging?: Omit<FakeMessagingOptions, 'now' | 'events'>;
+  /** The automations (default `FAKE_AUTOMATIONS`). Scripted through `handler.automationState`. */
+  automations?: Omit<FakeAutomationsOptions, 'now' | 'events'>;
+  /** The `account_id` events carry. Default `FAKE_IDENTITY.account.id`. */
+  eventAccountId?: string;
+  /** The clock for the timestamps the fake writes (messages, runs, events) and the 24 h window. Default `() => new Date()`. */
   now?: () => Date;
   /** The idempotency store (every v1 POST) keeps at most this many keys. Default 1000. */
   maxIdempotencyKeys?: number;
@@ -164,7 +171,11 @@ export interface FakeHandler {
    * them, move a message's status (`setMessageStatus`), read what was sent (`messages`).
    */
   readonly messaging: FakeMessaging;
-  /** Clear the queue, the recorded requests and the idempotency store; the messaging state goes back to its start. */
+  /** The automations and their runs: add or change them, finish a run (`setRunStatus`). */
+  readonly automationState: FakeAutomations;
+  /** The event feed `GET /events` pages: message moves and finished runs land here; `add`, `expire`. */
+  readonly eventLog: FakeEventLog;
+  /** Clear the queue, the recorded requests and the idempotency store; the messaging, automations and events go back to their start. */
   reset(): void;
   /** Cancel delayed answers still pending. */
   dispose(): void;
@@ -226,7 +237,12 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     clock,
   });
   const items = options.items ?? Array.from({ length: 7 }, (_, i) => ({ id: `item_${i + 1}` }));
-  const messaging = new FakeMessaging({ ...options.messaging, ...(now ? { now } : {}) });
+  const eventLog = new FakeEventLog({
+    ...(now ? { now } : {}),
+    accountId: options.eventAccountId ?? FAKE_IDENTITY.account.id,
+  });
+  const messaging = new FakeMessaging({ ...options.messaging, ...(now ? { now } : {}), events: eventLog });
+  const automationState = new FakeAutomations({ ...options.automations, ...(now ? { now } : {}), events: eventLog });
   const queue: Queued[] = [];
   const requests: RecordedRequest[] = [];
   const timers = new Set<NodeJS.Timeout>();
@@ -401,6 +417,8 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     let who: Me | undefined;
     const ctx: OperationContext = {
       messaging,
+      automations: automationState,
+      events: eventLog,
       get identity(): Me {
         return (who ??= typeof identity === 'function' ? identity(key) : identity);
       },
@@ -463,6 +481,8 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
 
   Object.defineProperty(handler, 'requests', { value: requests, enumerable: true });
   Object.defineProperty(handler, 'messaging', { value: messaging, enumerable: true });
+  Object.defineProperty(handler, 'automationState', { value: automationState, enumerable: true });
+  Object.defineProperty(handler, 'eventLog', { value: eventLog, enumerable: true });
   handler.enqueue = (...responses) => {
     queue.push(...responses.map((response) => ({ response, defaultRetryAfter: false })));
   };
@@ -499,6 +519,8 @@ export function createFakeHandler(options: FakeServerOptions = {}): FakeHandler 
     requests.length = 0;
     idempotency.clear();
     messaging.reset();
+    automationState.reset();
+    eventLog.reset();
     counter = 0;
   };
   handler.dispose = () => {
@@ -540,6 +562,8 @@ export async function startFakeServer(
     revokeApiKey: handler.revokeApiKey,
     setIdentity: handler.setIdentity,
     messaging: handler.messaging,
+    automationState: handler.automationState,
+    eventLog: handler.eventLog,
     reset: handler.reset,
     close: async () => {
       handler.dispose();

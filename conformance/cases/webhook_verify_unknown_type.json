@@ -1,0 +1,32 @@
+{
+  "name": "webhook_verify_unknown_type",
+  "description": "Signed, a type this SDK does not know: returned as it is (accept and ignore it), not refused.",
+  "request": {
+    "method": "verify_webhook",
+    "webhook": {
+      "raw_body": "{\"id\":\"evt_fake_000001\",\"type\":\"call.finished\",\"version\":1,\"occurred_at\":\"2026-01-02T00:00:00.000Z\",\"account_id\":\"acc_fake_0001\",\"idempotency_key\":\"run_abc\",\"data\":{\"anything\":true}}",
+      "headers": {
+        "x-magick-timestamp": "1767312000",
+        "x-magick-signature": "t=1767312000,v1=817a42fe4a4016d147aed70a8f098a5ae235b0fe9c20b5bb9b36110e63acc863",
+        "x-magick-delivery-id": "dlv_1"
+      },
+      "secret": "whsec_00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "now": "2026-01-02T00:00:00.000Z"
+    }
+  },
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "evt_fake_000001",
+      "type": "call.finished",
+      "version": 1,
+      "occurred_at": "2026-01-02T00:00:00.000Z",
+      "account_id": "acc_fake_0001",
+      "idempotency_key": "run_abc",
+      "data": {
+        "anything": true
+      }
+    }
+  },
+  "expect_attempts": 0
+}

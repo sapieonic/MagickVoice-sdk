@@ -1,0 +1,52 @@
+{
+  "name": "automations_run_replay",
+  "description": "The same Idempotency-Key and body again answer the original run, Idempotent-Replayed: true; no second run.",
+  "request": {
+    "method": "run_automation",
+    "id": "a0000000-0000-4000-8000-000000000001",
+    "body": {
+      "event_name": "call.dispositioned",
+      "variables": {
+        "customer_name": "Asha"
+      },
+      "data": {
+        "call_id": "call_1"
+      }
+    },
+    "options": {
+      "idempotency_key": "run_42"
+    }
+  },
+  "setup": [
+    {
+      "method": "run_automation",
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "body": {
+        "event_name": "call.dispositioned",
+        "variables": {
+          "customer_name": "Asha"
+        },
+        "data": {
+          "call_id": "call_1"
+        }
+      },
+      "options": {
+        "idempotency_key": "run_42"
+      }
+    }
+  ],
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "b0000000-0000-4000-8000-000000000001",
+      "automation_id": "a0000000-0000-4000-8000-000000000001",
+      "status": "queued",
+      "error": null,
+      "created_at": "2026-01-02T00:00:00.000Z",
+      "finished_at": null
+    },
+    "idempotent_replayed": true,
+    "request_id": "req_fake_000002"
+  },
+  "expect_attempts": 1
+}

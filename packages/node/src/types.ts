@@ -1,12 +1,33 @@
 import type { components, operations } from './generated/v1.js';
+import type { AutomationRun, AutomationsReadScope } from './hand-types.js';
+
+// Phase 3 (automations, runs, events): hand-written until the spec has them; see hand-types.ts.
+export type {
+  Automation,
+  AutomationRun,
+  AutomationRunError,
+  AutomationRunFinishedEvent,
+  AutomationRunStatus,
+  AutomationStatus,
+  AutomationsReadScope,
+  EventType,
+  ListAutomationsParams,
+  ListEventsParams,
+  MagickVoiceEvent,
+  MessageEvent,
+  MessageEventData,
+  MessageEventType,
+  RunAutomationParams,
+  UnknownEvent,
+} from './hand-types.js';
 
 type Schemas = components['schemas'];
 type Query<Op extends keyof operations> = NonNullable<operations[Op]['parameters']['query']>;
 
+/** A permission scope an integration key holds (`automations.read` hand-added until the spec has it). */
+export type Scope = Schemas['Scope'] | AutomationsReadScope;
 /** GET /integrations/v1/me: who this integration key is. */
-export type Me = Schemas['Me'];
-/** A permission scope an integration key holds. */
-export type Scope = Schemas['Scope'];
+export type Me = Omit<Schemas['Me'], 'scopes'> & { scopes: Scope[] };
 /** The closed list of error codes the v1 API sends. */
 export type ErrorCode = Schemas['ErrorCode'];
 /** The v1 error envelope. */
@@ -79,11 +100,22 @@ export type _EveryReasonListed = AssertNever<MissingReason>;
 /** Codes the SDK itself produces; the API never sends these. */
 export type ClientErrorCode = 'connection_error' | 'timeout' | 'unexpected_response';
 
-/** Every v1 list returns this shape; `next_cursor` is null on the last page. */
+/**
+ * Every v1 list returns this shape. `next_cursor` is null on the last page of a list; a list with
+ * `has_more` (automations, events) says with it whether another page follows, and the events
+ * feed keeps a `next_cursor` on its last page too: the place to resume from later.
+ */
 export interface ListResponse<T> {
   data: T[];
   next_cursor: string | null;
+  has_more?: boolean;
 }
+
+/** What an automation run's start resolves to: the run, plus the replay flag and the key sent. */
+export type StartedAutomationRun = WithRequestId<AutomationRun> & {
+  readonly idempotentReplayed: boolean;
+  readonly idempotencyKey: string;
+};
 
 /** A response body with the request id of the response that carried it (non-enumerable). */
 export type WithRequestId<T> = T & { readonly requestId: string | null };

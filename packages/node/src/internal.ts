@@ -24,12 +24,19 @@ export function withRequestId<T extends object>(data: T, requestId: string | nul
   return withMeta(data, { requestId });
 }
 
-export function isListResponse<T>(value: unknown): value is ListResponse<T> {
-  return (
-    isObject(value) &&
-    Array.isArray(value.data) &&
-    (value.next_cursor === null || (typeof value.next_cursor === 'string' && value.next_cursor !== ''))
-  );
+/**
+ * A v1 list page, normalised: `data` an array; `next_cursor` null or a non-empty string (it may be
+ * left out only when `has_more` is given); `has_more`, when given, a boolean, and true only with a
+ * cursor to follow. Null when the body is not a page.
+ */
+export function parseListResponse<T>(value: unknown): Required<ListResponse<T>> | null {
+  if (!isObject(value) || !Array.isArray(value.data)) return null;
+  const hasMore = value.has_more;
+  if (hasMore !== undefined && typeof hasMore !== 'boolean') return null;
+  const cursor = value.next_cursor === undefined && hasMore !== undefined ? null : value.next_cursor;
+  if (!(cursor === null || (typeof cursor === 'string' && cursor !== ''))) return null;
+  if (hasMore === true && cursor === null) return null;
+  return { data: value.data as T[], next_cursor: cursor, has_more: hasMore ?? cursor !== null };
 }
 
 /** A v1 resource: an object with a string `id` (extra and unknown fields are allowed). */

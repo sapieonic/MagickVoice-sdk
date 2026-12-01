@@ -1,0 +1,35 @@
+{
+  "name": "automations_run_capability_disabled",
+  "description": "With the automations capability off: 403 capability_disabled naming it.",
+  "request": {
+    "method": "run_automation",
+    "id": "a0000000-0000-4000-8000-000000000001",
+    "body": {
+      "event_name": "call.dispositioned",
+      "variables": {
+        "customer_name": "Asha"
+      },
+      "data": {
+        "call_id": "call_1"
+      }
+    }
+  },
+  "fake_state": {
+    "capabilities": {
+      "automations": false
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "PermissionDeniedError",
+      "code": "capability_disabled",
+      "status": 403,
+      "retryable": false,
+      "details": {
+        "capability": "automations"
+      }
+    }
+  },
+  "expect_attempts": 1
+}

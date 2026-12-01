@@ -1,0 +1,13 @@
+{
+  "name": "automations_get_id_dot_dot",
+  "description": "automations.get refuses the id \"..\" before sending.",
+  "request": {
+    "method": "get_automation",
+    "id": ".."
+  },
+  "server": [],
+  "expect": {
+    "config_error": true
+  },
+  "expect_attempts": 0
+}

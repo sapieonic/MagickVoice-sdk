@@ -1,0 +1,50 @@
+{
+  "name": "automations_run_5xx_retried_same_key",
+  "description": "A 503 is retried with backoff, the same key and body; the second attempt starts the run.",
+  "request": {
+    "method": "run_automation",
+    "id": "a0000000-0000-4000-8000-000000000001",
+    "body": {
+      "event_name": "call.dispositioned",
+      "variables": {
+        "customer_name": "Asha"
+      },
+      "data": {
+        "call_id": "call_1"
+      }
+    },
+    "options": {
+      "idempotency_key": "run_5xx"
+    }
+  },
+  "server": [
+    {
+      "error_code": "service_unavailable"
+    }
+  ],
+  "expect": {
+    "result": {
+      "id": "b0000000-0000-4000-8000-000000000001",
+      "automation_id": "a0000000-0000-4000-8000-000000000001",
+      "status": "queued",
+      "error": null,
+      "created_at": "2026-01-02T00:00:00.000Z",
+      "finished_at": null
+    },
+    "idempotent_replayed": false
+  },
+  "expect_attempts": 2,
+  "expect_delays_ms": [
+    250
+  ],
+  "expect_requests": {
+    "equal": {
+      "idempotency-key": "run_5xx"
+    },
+    "same_across_attempts": [
+      "idempotency-key"
+    ],
+    "body_same_across_attempts": true,
+    "authorized": true
+  }
+}

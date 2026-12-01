@@ -1,3 +1,4 @@
+import { FakeEventLog } from './events.js';
 import type {
   Connection,
   ErrorCode,
@@ -142,6 +143,8 @@ export interface FakeMessagingOptions {
   credits?: number | null;
   /** The clock for new timestamps. Default `() => new Date()`. */
   now?: () => Date;
+  /** Where `message.*` events are recorded. Default: a log of its own. */
+  events?: FakeEventLog;
 }
 
 /** An API refusal: the status, code and message (and `details`) of the v1 error envelope. */
@@ -301,6 +304,11 @@ export interface FakeSendContext {
    * no credit, as the API does when a key is reused with the same body after its 24 h window.
    */
   sendKey?: string;
+  /**
+   * The `Idempotency-Key` the send carried. Only a message sent with one produces events (as the
+   * API's: only messages an integration sent through v1), each carrying the key.
+   */
+  idempotencyKey?: string;
 }
 
 /** The request schema's checks on a send body (see `FakeMessaging.validateSendBody`). */
@@ -369,7 +377,11 @@ function collection<T extends { id: string }>(items: T[]): Collection<T> {
  * Every read returns a copy: changing what a method returned changes nothing in the fake.
  */
 export class FakeMessaging {
-  readonly #initial: Required<Omit<FakeMessagingOptions, 'now'>>;
+  readonly #initial: Required<Omit<FakeMessagingOptions, 'now' | 'events'>>;
+  /** The event feed `setMessageStatus` records `message.*` in. */
+  readonly events: FakeEventLog;
+  /** message id -> the Idempotency-Key it was sent with. */
+  readonly #keys = new Map<string, string>();
   readonly #now: () => Date;
   /** sendKey -> the message it recorded: the messaging service's own de-duplication, which never expires. */
   readonly #bindings = new Map<string, Message>();
@@ -387,6 +399,7 @@ export class FakeMessaging {
       credits: options.credits ?? null,
     });
     this.#now = options.now ?? (() => new Date());
+    this.events = options.events ?? new FakeEventLog({ now: this.#now });
     this.reset();
   }
 
@@ -399,6 +412,7 @@ export class FakeMessaging {
     this.#credits = initial.credits;
     this.#ids = 0;
     this.#bindings.clear();
+    this.#keys.clear();
     return this;
   }
 
@@ -512,6 +526,10 @@ export class FakeMessaging {
    * `read` (a step may be skipped; the skipped steps' timestamps are filled in), or `failed` from
    * `queued` or `sent`, with a failure code. Status only moves forward, as the API's does: any
    * other move throws, so a test cannot script what the API never reports.
+   *
+   * A message sent through the fake with an `Idempotency-Key` records the event for its new status
+   * (`message.sent`, `message.delivered`, `message.read`, `message.failed`; one per move, data the
+   * message as it now is, `idempotency_key` the send's key) in `events`.
    */
   setMessageStatus(id: string, status: MessageStatus, change: MessageStatusChange = {}): Message {
     const message = this.#find(this.#messages, id, 'message');
@@ -535,6 +553,8 @@ export class FakeMessaging {
       if (status === 'read') message.read_at ??= at;
     }
     message.updated_at = at;
+    const key = this.#keys.get(message.id);
+    if (key !== undefined) this.events.record(`message.${message.status}`, structuredClone(message), key, at);
     return structuredClone(message);
   }
 
@@ -658,6 +678,7 @@ export class FakeMessaging {
       false,
     );
     if (context.sendKey !== undefined) this.#bindings.set(context.sendKey, message);
+    if (context.idempotencyKey !== undefined) this.#keys.set(message.id, context.idempotencyKey);
     return { ok: true, value: structuredClone(message) };
   }
 

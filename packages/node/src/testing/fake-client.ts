@@ -1,6 +1,9 @@
 import { randomUUID } from 'node:crypto';
 import {
+  AutomationRuns,
+  Automations,
   Connections,
+  Events,
   MagickVoice,
   MagickVoiceConfigError,
   MagickVoiceError,
@@ -9,10 +12,14 @@ import {
   PagePromise,
   Templates,
   errorForCode,
+  webhooks,
 } from '@magickvoice/sdk';
 import type {
   AnyErrorCode,
+  AutomationRunsResource,
+  AutomationsResource,
   ConnectionsResource,
+  EventsResource,
   ErrorForCodeInit,
   ListResponse,
   MagickVoiceClient,
@@ -21,8 +28,12 @@ import type {
   RequestOptions,
   Requester,
   TemplatesResource,
+  WebhooksResource,
   WithRequestId,
 } from '@magickvoice/sdk';
+import { FakeAutomations } from './automations.js';
+import type { FakeAutomationsOptions } from './automations.js';
+import { FakeEventLog } from './events.js';
 import { FakeIdempotencyStore, IDEMPOTENCY_KEY, IDEMPOTENCY_KEY_REUSED_MESSAGE, apiKeyHash, requestHash, sendKeyFor } from './idempotency.js';
 import { FakeMessaging } from './messaging.js';
 import type { FakeMessagingOptions, FakeOutcome, FakeRefusal } from './messaging.js';
@@ -40,9 +51,9 @@ export interface FakeCall {
   id?: string;
   /** A list: the filters, plus `cursor` for a page after the first. */
   params?: Record<string, unknown>;
-  /** `messages.send`: the body, as JSON carries it. */
+  /** `messages.send`, `automations.run`: the body, as JSON carries it. */
   body?: unknown;
-  /** `messages.send`: the `Idempotency-Key` used (yours, or the generated one). */
+  /** `messages.send`, `automations.run`: the `Idempotency-Key` used (yours, or the generated one). */
   idempotencyKey?: string;
 }
 
@@ -52,7 +63,9 @@ export interface FakeMagickVoiceOptions {
   /** When given, checked with the real client's key rules (so a bad key fails here too). */
   apiKey?: string;
   /** The messaging state (default `FAKE_CONNECTIONS`, `FAKE_TEMPLATES`, no messages); its clock is `now`. */
-  messaging?: Omit<FakeMessagingOptions, 'now'>;
+  messaging?: Omit<FakeMessagingOptions, 'now' | 'events'>;
+  /** The automations (default `FAKE_AUTOMATIONS`); its clock is `now`, its events go to `events`. */
+  automations?: Omit<FakeAutomationsOptions, 'now' | 'events'>;
   /** The clock for message timestamps and the 24 h idempotency window. Default `() => new Date()`. */
   now?: () => Date;
 }
@@ -90,6 +103,15 @@ export class FakeMagickVoice implements MagickVoiceClient {
   readonly connections: ConnectionsResource;
   readonly templates: TemplatesResource;
   readonly messages: MessagesResource;
+  readonly automations: AutomationsResource;
+  readonly automationRuns: AutomationRunsResource;
+  readonly events: EventsResource;
+  /** The real `webhooks` (it needs no API): verify what `signWebhook` signed. */
+  readonly webhooks: WebhooksResource = webhooks;
+  /** The event feed `events.list` pages: message moves and finished runs are recorded here. */
+  readonly eventLog: FakeEventLog;
+  /** Automations and their runs: script them here (`setRunStatus` finishes a run). */
+  readonly automationState: FakeAutomations;
   readonly #errors: (QueuedError & { method: FakeMethod | undefined })[] = [];
   readonly #keyHash: string;
   readonly #idempotency: FakeIdempotencyStore<StoredAnswer>;
@@ -99,19 +121,28 @@ export class FakeMagickVoice implements MagickVoiceClient {
     if (options.apiKey !== undefined) new MagickVoice(options.apiKey);
     this.identity = structuredClone(options.identity ?? (FAKE_IDENTITY as Me));
     const now = options.now ?? (() => new Date());
-    this.messaging = new FakeMessaging({ ...options.messaging, now });
+    this.eventLog = new FakeEventLog({ now, accountId: this.identity.account.id });
+    this.messaging = new FakeMessaging({ ...options.messaging, now, events: this.eventLog });
+    this.automationState = new FakeAutomations({ ...options.automations, now, events: this.eventLog });
     // Per API key, as the API's store: the key given, else the fake server's default key.
     this.#keyHash = apiKeyHash(options.apiKey ?? FAKE_API_KEY);
     this.#idempotency = new FakeIdempotencyStore<StoredAnswer>({ clock: () => now().getTime() });
     const requester: Requester = {
       _request: <T>(req: { method: 'GET' | 'POST'; path: string; body?: unknown }, opts?: RequestOptions) =>
         this.#request<T>(req.method, req.path, {}, req.body, opts),
-      _list: <T>(path: string, query: Record<string, string | number | boolean | null | undefined> = {}, opts?: RequestOptions) =>
-        this.#list<T>(path, query, opts),
+      _list: <T>(
+        path: string,
+        query: Record<string, string | number | boolean | null | undefined> = {},
+        opts?: RequestOptions,
+        list?: { cursorParam?: string },
+      ) => this.#list<T>(path, query, opts, list?.cursorParam ?? 'cursor'),
     };
     this.connections = new Connections(requester);
     this.templates = new Templates(requester);
     this.messages = new Messages(requester);
+    this.automations = new Automations(requester);
+    this.automationRuns = new AutomationRuns(requester);
+    this.events = new Events(requester);
   }
 
   async me(options?: RequestOptions): Promise<WithRequestId<Me>> {
@@ -144,15 +175,18 @@ export class FakeMagickVoice implements MagickVoiceClient {
 
   setIdentity(identity: Me): this {
     this.identity = structuredClone(identity);
+    this.eventLog.accountId = this.identity.account.id;
     return this;
   }
 
-  /** Forget calls, queued errors and stored idempotency keys; the messaging state goes back to its start. */
+  /** Forget calls, queued errors and stored idempotency keys; the messaging, automations and events go back to their start. */
   reset(): this {
     this.calls.length = 0;
     this.#errors.length = 0;
     this.#idempotency.clear();
     this.messaging.reset();
+    this.automationState.reset();
+    this.eventLog.reset();
     return this;
   }
 
@@ -211,9 +245,9 @@ export class FakeMagickVoice implements MagickVoiceClient {
   }
 
   /** The fake's `_list`: each page is one request, recorded as one call. */
-  #list<T>(path: string, query: Record<string, unknown>, options: RequestOptions | undefined): PagePromise<T> {
+  #list<T>(path: string, query: Record<string, unknown>, options: RequestOptions | undefined, cursorParam: string): PagePromise<T> {
     const fetchPage = async (cursor: string | null): Promise<Page<T>> => {
-      const params = cursor === null ? { ...query } : { ...query, cursor };
+      const params = cursor === null ? { ...query } : { ...query, [cursorParam]: cursor };
       const res = await this.#request<ListResponse<T>>('GET', path, params, undefined, options);
       return new Page(res.data, fetchPage, res.requestId);
     };
@@ -264,7 +298,18 @@ export class FakeMagickVoice implements MagickVoiceClient {
       throw new Error('sendKey is set by the Idempotency-Key step');
     };
     const answer = (): FakeOutcome<unknown> =>
-      op.handle({ messaging: this.messaging, identity: this.identity, id, query, body: wire, idempotencyKey, sendKey, items: [] });
+      op.handle({
+        messaging: this.messaging,
+        automations: this.automationState,
+        events: this.eventLog,
+        identity: this.identity,
+        id,
+        query,
+        body: wire,
+        idempotencyKey,
+        sendKey,
+        items: [],
+      });
 
     let stored: StoredAnswer;
     let replayed = false;

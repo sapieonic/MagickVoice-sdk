@@ -1,0 +1,147 @@
+# Automations, events and signed deliveries
+
+New in 0.3. An integration key can start the account's automations, follow how their runs
+went, and learn what happened to the messages it sent, either by reading the event feed or by
+receiving MagickVoice's signed deliveries at its webhook URL.
+
+| What | Method | Scope |
+|---|---|---|
+| The account's automations | `mv.automations.list()`, `mv.automations.get(id)` | `automations.read` |
+| Start one for an event | `mv.automations.run(id, { event_name, variables, data }, { idempotencyKey })` | `automations.trigger` |
+| A run's status | `mv.automationRuns.get(id)` | `automations.read` |
+| The event feed | `mv.events.list({ after, limit })` | `events.read` |
+| Check a signed delivery | `webhooks.verify(rawBody, headers, secret)` | none (no API call) |
+
+> The routes are not in the published spec file yet, so their types are hand-written in this
+> release (`packages/node/src/hand-types.ts`), following the agreed contract. They become
+> generated types when the spec is synced; the names stay.
+
+## Automations
+
+Only automations that start on the generic **external event** trigger are listed: each one is
+`{ id, name, status, event_names?, sample_payload?, updated_at }`, `status` `active`, `paused` or
+`draft`. `event_names` and `sample_payload` say what the automation expects, when its author said.
+
+```ts
+for await (const a of mv.automations.list()) console.log(a.id, a.name, a.status);
+
+const run = await mv.automations.run(
+  automationId,
+  { event_name: 'call.dispositioned', variables: { customer_name: 'Asha' }, data: { call_id: call.id } },
+  { idempotencyKey: `run_${rule.id}_${call.id}` },
+);
+run.status;             // 'queued' (202)
+run.idempotentReplayed; // true when the same key and body were sent before
+```
+
+`event_name` is yours: whatever names the event on your side. `variables` are strings for the
+automation's variables, `data` any object about the event.
+
+`run` always sends an `Idempotency-Key` (yours, or a generated UUID), the same on every retry, so
+a retried call never starts a second run: the same key and body answer the original run, the same
+key with another body is `ConflictError` `idempotency_key_reused`. Pass your own key whenever the
+call itself may be repeated (a job retry, a restart). Refusals: `NotFoundError` (no such
+automation), `PermissionDeniedError` `capability_disabled` (automations switched off for the
+account) or `permission_denied` (the scope), `ValidationError` 422 `validation_failed` with
+`details.reason` `automation_not_active` (paused or draft), `ValidationError` 400 for a body that
+is not `{ event_name, variables?, data? }`.
+
+A run goes `queued` -> `running` -> `succeeded`, `failed` or `cancelled`; a failed or cancelled
+one has `error: { code, message }` (branch on `code`). Follow it with
+`mv.automationRuns.get(run.id)`, or wait for its `automation_run.finished` event.
+
+## Events
+
+Every event has the same envelope:
+
+```ts
+{ id, type, version: 1, occurred_at, account_id, idempotency_key, data }
+```
+
+| `type` | `data` | `idempotency_key` |
+|---|---|---|
+| `message.sent`, `message.delivered`, `message.read`, `message.failed` | the message (`id`, `status`, `to`, and on `failed` its `failure.code`) | the key the message was sent with (`messages.send`) |
+| `automation_run.finished` | `{ id, automation_id, status, error?, finished_at }` (`succeeded`, `failed` or `cancelled`) | the key the run was started with |
+
+Only messages your integration sent through this API produce events, and only to your
+integration. Delivery is **at least once**: de-duplicate on the event's `id`. A newer API may add
+event types; the SDK hands them over as `UnknownEvent` rather than refusing them, so accept and
+ignore what you do not handle. Narrow with the guards:
+
+```ts
+import { isAutomationRunFinishedEvent, isMessageEvent } from '@magickvoice/sdk';
+
+if (isMessageEvent(event)) markMessage(event.idempotency_key, event.data.status);
+else if (isAutomationRunFinishedEvent(event)) finishRun(event.idempotency_key, event.data.status);
+```
+
+### Reading the feed
+
+`events.list` pages the account's events **oldest first**. `for await` walks to the newest. Its
+cursor is stable: the last page still carries a `nextCursor` (with `hasMore` false), the place
+to resume from. Keep it, and pass it as `after` next time to read only what happened since:
+
+```ts
+let cursor = await store.get('mv_events_cursor'); // undefined the first time
+for await (const page of (await mv.events.list({ ...(cursor ? { after: cursor } : {}), limit: 100 })).pages()) {
+  for (const event of page.data) await handle(event); // de-duplicate on event.id
+  if (page.nextCursor) await store.set('mv_events_cursor', (cursor = page.nextCursor));
+}
+```
+
+A cursor older than what the API still keeps is refused (400 `invalid_request`): list again
+without `after`.
+
+## Signed deliveries: `webhooks.verify`
+
+MagickVoice POSTs each event to your integration's webhook URL, signed with the integration's
+signing secret (`whsec_...`, shown once when it is made):
+
+```
+X-Magick-Timestamp: 1767312000
+X-Magick-Signature: t=1767312000,v1=<hex HMAC-SHA256(secret, "1767312000.<raw body>")>
+X-Magick-Delivery-Id: <id of this delivery attempt>
+```
+
+Verify it with the body **exactly as received**, before parsing it:
+
+```ts
+import express from 'express';
+import { WebhookSignatureError, webhooks } from '@magickvoice/sdk';
+
+app.post('/webhooks/magickvoice', express.raw({ type: 'application/json' }), (req, res) => {
+  let event;
+  try {
+    event = webhooks.verify(req.body, req.headers, process.env.MAGICKVOICE_WEBHOOK_SECRET!);
+  } catch (err) {
+    if (err instanceof WebhookSignatureError) return res.status(err.code === 'invalid_payload' ? 400 : 401).end();
+    throw err;
+  }
+  // de-duplicate on event.id, then act; answer 2xx so it is not delivered again
+  res.status(200).json({ received: true });
+});
+```
+
+`verify(rawBody, headers, secret, { toleranceSec = 300 })` takes the body as a string, `Buffer`
+or `Uint8Array` (a parsed object is refused with `MagickVoiceConfigError`), the headers as Node's
+`req.headers` or a `Headers`, and checks, in order:
+
+| `WebhookSignatureError` `code` | When |
+|---|---|
+| `missing_headers` | `X-Magick-Timestamp` or `X-Magick-Signature` absent, empty, or sent twice |
+| `malformed` | the signature is not `t=<seconds>,v1=<64 lowercase hex>` (up to 8 `v1`; other schemes ignored), or its `t` is not the timestamp header |
+| `expired` | the timestamp is more than `toleranceSec` from now, in the past **or the future** |
+| `mismatch` | no `v1` equals the HMAC (compared in constant time): a wrong secret, or a changed body |
+| `invalid_payload` | signed, but not a JSON event (or a known type without its data) |
+
+Nothing in the body is read before its signature verifies. Several `v1` values are accepted, so
+a secret being rotated can sign with both. The error carries no part of the body, the headers or
+the secret; `status` is null and `retryable` false. `webhooks` needs no API key: use the
+standalone export, or `mv.webhooks` on a client.
+
+## Testing
+
+`FakeMagickVoice` and the fake server serve all of this (see [testing](testing.md)):
+`automationState` (automations, runs, `setRunStatus`), `eventLog` (the feed; message moves and
+finished runs land there), and `signWebhook` / `signedDelivery` / `FAKE_WEBHOOK_SECRET` to sign a
+delivery for your receiver's tests.

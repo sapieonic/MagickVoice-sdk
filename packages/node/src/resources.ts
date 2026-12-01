@@ -2,7 +2,14 @@ import { MagickVoiceConfigError } from './errors.js';
 import { hasStringId, isObject, unexpectedBody, withMeta, withRequestId } from './internal.js';
 import type { PagePromise } from './pagination.js';
 import type {
+  Automation,
+  AutomationRun,
   Connection,
+  ListAutomationsParams,
+  ListEventsParams,
+  MagickVoiceEvent,
+  RunAutomationParams,
+  StartedAutomationRun,
   ListConnectionsParams,
   ListMessagesParams,
   ListTemplatesParams,
@@ -29,7 +36,12 @@ export interface Requester {
     idempotencyKey: string | null;
     idempotentReplayed: boolean;
   }>;
-  _list<T>(path: string, query?: Record<string, string | number | boolean | null | undefined>, options?: RequestOptions): PagePromise<T>;
+  _list<T>(
+    path: string,
+    query?: Record<string, string | number | boolean | null | undefined>,
+    options?: RequestOptions,
+    list?: { cursorParam?: string },
+  ): PagePromise<T>;
 }
 
 /** `mv.connections`: the account's messaging connections (sending numbers). Scope `messaging.read`. */
@@ -66,6 +78,48 @@ export interface MessagesResource {
   list(params?: ListMessagesParams, options?: RequestOptions): PagePromise<Message>;
 }
 
+/**
+ * `mv.automations`: the key account's automations that start on the generic `external.event`
+ * trigger. `list` and `get` need the scope `automations.read`, `run` the scope
+ * `automations.trigger`.
+ */
+export interface AutomationsResource {
+  /** `GET /automations`. `await` it for the first page, or `for await` every automation. */
+  list(params?: ListAutomationsParams, options?: RequestOptions): PagePromise<Automation>;
+  /** `GET /automations/{id}`. Another account's id is `NotFoundError`. */
+  get(id: string, options?: RequestOptions): Promise<WithRequestId<Automation>>;
+  /**
+   * `POST /automations/{id}/runs`: starts the automation for one event. Resolves when the API
+   * accepted it (202, status `queued`); follow it with `automationRuns.get`, or the signed
+   * `automation_run.finished` event.
+   *
+   * Sent with an `Idempotency-Key` (`options.idempotencyKey`, else a generated UUID), the same on
+   * every retry: the same key and body again answer the original run (`idempotentReplayed`), never
+   * a second one. Pass your own key (your record's id) whenever the call itself may be repeated.
+   * A run of an automation that is not `active` is `ValidationError` (422 `validation_failed`).
+   */
+  run(id: string, body: RunAutomationParams, options?: RequestOptions): Promise<StartedAutomationRun>;
+}
+
+/** `mv.automationRuns`: one run and its status now. Scope `automations.read`. */
+export interface AutomationRunsResource {
+  /** `GET /automation-runs/{id}`. */
+  get(id: string, options?: RequestOptions): Promise<WithRequestId<AutomationRun>>;
+}
+
+/**
+ * `mv.events`: the account's events (`message.*` for messages this integration sent,
+ * `automation_run.finished`), oldest first. Scope `events.read`.
+ */
+export interface EventsResource {
+  /**
+   * `GET /events?after=&limit=`: the events after the cursor `after` (from the start of what the
+   * API keeps when absent). `for await` walks them to the newest; to poll, walk `.pages()` and keep
+   * the last page's `nextCursor`, then pass it as `after` next time.
+   */
+  list(params?: ListEventsParams, options?: RequestOptions): PagePromise<MagickVoiceEvent>;
+}
+
 function idPath(collection: string, id: string, method: string): string {
   if (typeof id !== 'string' || id === '') {
     throw new MagickVoiceConfigError(`${method}(id): id must be a non-empty string.`);
@@ -99,6 +153,11 @@ async function getOne<T extends object>(
   const res = await client._request<unknown>({ method: 'GET', path }, options);
   if (!hasStringId(res.data)) throw unexpectedBody(res, what);
   return withRequestId(res.data as T, res.requestId);
+}
+
+/** The run's path: the automation's id, checked as every id is. */
+function runsPath(id: string): string {
+  return `${idPath('automations', id, 'automations.run')}/runs`;
 }
 
 export class Connections implements ConnectionsResource {
@@ -158,5 +217,59 @@ export class Messages implements MessagesResource {
 
   list(params?: ListMessagesParams, options?: RequestOptions): PagePromise<Message> {
     return this.#client._list<Message>(`${V1}/messages`, listParams(params, 'messages.list'), options);
+  }
+}
+
+export class Automations implements AutomationsResource {
+  readonly #client: Requester;
+
+  constructor(client: Requester) {
+    this.#client = client;
+  }
+
+  list(params?: ListAutomationsParams, options?: RequestOptions): PagePromise<Automation> {
+    return this.#client._list<Automation>(`${V1}/automations`, listParams(params, 'automations.list'), options);
+  }
+
+  async get(id: string, options?: RequestOptions): Promise<WithRequestId<Automation>> {
+    return getOne<Automation>(this.#client, idPath('automations', id, 'automations.get'), 'an Automation', options);
+  }
+
+  async run(id: string, body: RunAutomationParams, options: RequestOptions = {}): Promise<StartedAutomationRun> {
+    const path = runsPath(id);
+    if (!isObject(body)) throw new MagickVoiceConfigError('automations.run(id, body): body must be an object.');
+    const res = await this.#client._request<unknown>({ method: 'POST', path, body }, options);
+    if (!hasStringId(res.data)) throw unexpectedBody(res, 'an AutomationRun');
+    return withMeta(res.data as AutomationRun, {
+      requestId: res.requestId,
+      idempotentReplayed: res.idempotentReplayed,
+      idempotencyKey: res.idempotencyKey!,
+    });
+  }
+}
+
+export class AutomationRuns implements AutomationRunsResource {
+  readonly #client: Requester;
+
+  constructor(client: Requester) {
+    this.#client = client;
+  }
+
+  async get(id: string, options?: RequestOptions): Promise<WithRequestId<AutomationRun>> {
+    return getOne<AutomationRun>(this.#client, idPath('automation-runs', id, 'automationRuns.get'), 'an AutomationRun', options);
+  }
+}
+
+export class Events implements EventsResource {
+  readonly #client: Requester;
+
+  constructor(client: Requester) {
+    this.#client = client;
+  }
+
+  list(params?: ListEventsParams, options?: RequestOptions): PagePromise<MagickVoiceEvent> {
+    return this.#client._list<MagickVoiceEvent>(`${V1}/events`, listParams(params, 'events.list'), options, {
+      cursorParam: 'after',
+    });
   }
 }

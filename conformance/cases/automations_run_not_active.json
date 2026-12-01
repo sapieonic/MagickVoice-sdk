@@ -1,0 +1,30 @@
+{
+  "name": "automations_run_not_active",
+  "description": "A run of a paused automation: 422 validation_failed, details.reason automation_not_active.",
+  "request": {
+    "method": "run_automation",
+    "id": "a0000000-0000-4000-8000-000000000002",
+    "body": {
+      "event_name": "call.dispositioned",
+      "variables": {
+        "customer_name": "Asha"
+      },
+      "data": {
+        "call_id": "call_1"
+      }
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "validation_failed",
+      "status": 422,
+      "retryable": false,
+      "details": {
+        "reason": "automation_not_active"
+      }
+    }
+  },
+  "expect_attempts": 1
+}

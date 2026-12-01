@@ -1,0 +1,35 @@
+{
+  "name": "automations_run_permission_denied",
+  "description": "automations.run without the automations.trigger scope: 403 permission_denied naming it.",
+  "request": {
+    "method": "run_automation",
+    "id": "a0000000-0000-4000-8000-000000000001",
+    "body": {
+      "event_name": "call.dispositioned",
+      "variables": {
+        "customer_name": "Asha"
+      },
+      "data": {
+        "call_id": "call_1"
+      }
+    }
+  },
+  "fake_state": {
+    "scopes": [
+      "automations.read"
+    ]
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "PermissionDeniedError",
+      "code": "permission_denied",
+      "status": 403,
+      "retryable": false,
+      "details": {
+        "required_scope": "automations.trigger"
+      }
+    }
+  },
+  "expect_attempts": 1
+}

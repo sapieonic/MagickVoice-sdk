@@ -1,0 +1,306 @@
+import type { Automation, AutomationRun, AutomationRunError, AutomationRunStatus, ListResponse } from '@magickvoice/sdk';
+import { FakeEventLog } from './events.js';
+import { deepFreeze } from './messaging.js';
+import type { FakeOutcome, FakeRefusal } from './messaging.js';
+import { decode, encode, invalidFields, isObject, parseLimit, queryProblems, refuse } from './shared.js';
+
+// The automations, their runs and the event feed behind both fakes. Phase 3: the API's contract
+// for these routes is the agreed one (hand-written types, see src/hand-types.ts) until the spec
+// describes them.
+
+/**
+ * The automations the fake starts with (and returns to on `reset()`). Deeply frozen.
+ *
+ * - `...0001` "Payment follow-up", active, expects `call.dispositioned` with a sample payload;
+ * - `...0002` "Old flow", paused: a run is 422 `validation_failed` (`automation_not_active`);
+ * - `...0003` "Draft flow", draft: the same.
+ */
+export const FAKE_AUTOMATIONS: readonly Automation[] = deepFreeze([
+  {
+    id: 'a0000000-0000-4000-8000-000000000001',
+    name: 'Payment follow-up',
+    status: 'active',
+    event_names: ['call.dispositioned'],
+    sample_payload: { customer_name: 'Asha', disposition: 'interested' },
+    updated_at: '2026-01-01T00:00:01.000Z',
+  },
+  {
+    id: 'a0000000-0000-4000-8000-000000000002',
+    name: 'Old flow',
+    status: 'paused',
+    event_names: null,
+    sample_payload: null,
+    updated_at: '2026-01-01T00:00:02.000Z',
+  },
+  {
+    id: 'a0000000-0000-4000-8000-000000000003',
+    name: 'Draft flow',
+    status: 'draft',
+    event_names: null,
+    sample_payload: null,
+    updated_at: '2026-01-01T00:00:03.000Z',
+  },
+]);
+
+/** The `details.reason` of the 422 for a run of an automation that is not `active`. */
+export const AUTOMATION_NOT_ACTIVE_REASON = 'automation_not_active';
+
+const RUN_STATUSES: readonly AutomationRunStatus[] = ['queued', 'running', 'succeeded', 'failed', 'cancelled'];
+const FINAL: readonly AutomationRunStatus[] = ['succeeded', 'failed', 'cancelled'];
+
+export interface FakeAutomationsOptions {
+  /** Replace the default `FAKE_AUTOMATIONS`. */
+  automations?: Automation[];
+  /** The clock for new timestamps. Default `() => new Date()`. */
+  now?: () => Date;
+  /** Where `automation_run.finished` is recorded. Default: a log of its own. */
+  events?: FakeEventLog;
+}
+
+/** Options of `setRunStatus`. */
+export interface RunStatusChange {
+  /** For `failed` (default `{ code: 'unknown', ... }`) or `cancelled`. */
+  error?: AutomationRunError;
+  /** When it happened. Default: the fake's clock. */
+  at?: Date | string;
+}
+
+/** What a run's start knows about the request (the fakes pass it). */
+export interface FakeRunContext {
+  /** The identity's capabilities: only an explicit `false` turns `automations` off. */
+  capabilities?: Record<string, boolean>;
+  /** The `Idempotency-Key` the run was started with (its `automation_run.finished` carries it). */
+  idempotencyKey?: string;
+  /** As a send's: the same key and body after the 24 h window still answer the original run. */
+  sendKey?: string;
+}
+
+/** A run body `validateRunBody` passed. */
+export interface CheckedRunBody {
+  event_name: string;
+  variables?: Record<string, string>;
+  data?: Record<string, unknown>;
+}
+
+/**
+ * The request schema's checks on a run body (`{ event_name, variables?, data? }`), made with the
+ * scope before the `Idempotency-Key`: 400 `invalid_request` with `details.fields`. Null when it passes.
+ */
+export function validateRunBody(body: unknown): FakeRefusal | null {
+  if (!isObject(body)) return invalidFields(['(body)']);
+  const fields: string[] = [];
+  if (typeof body.event_name !== 'string' || body.event_name.length < 1 || body.event_name.length > 128) fields.push('event_name');
+  if (body.variables !== undefined) {
+    if (!isObject(body.variables)) fields.push('variables');
+    else {
+      for (const [k, v] of Object.entries(body.variables)) {
+        if (typeof v !== 'string' || v.length > 1024) fields.push(`variables.${k}`);
+      }
+    }
+  }
+  if (body.data !== undefined && !isObject(body.data)) fields.push('data');
+  if (Object.keys(body).some((k) => !['event_name', 'variables', 'data'].includes(k))) fields.push('(body)');
+  return fields.length > 0 ? invalidFields(fields) : null;
+}
+
+function uuidFor(prefix: string, n: number): string {
+  return `${prefix}-0000-4000-8000-${String(n).padStart(12, '0')}`;
+}
+
+/**
+ * The automations and runs behind both fakes: `GET /automations` (newest `updated_at` first,
+ * keyset paging, `has_more`), `GET /automations/{id}`, `POST /automations/{id}/runs` and
+ * `GET /automation-runs/{id}`. A run is checked in this order: the automation (404), the
+ * `automations` capability (403 `capability_disabled`), `active` (422 `validation_failed`,
+ * `details.reason` `automation_not_active`); accepted, it is `queued`. Tests move it with
+ * `setRunStatus`. Every read returns a copy.
+ */
+export class FakeAutomations {
+  readonly #initial: Automation[];
+  readonly #now: () => Date;
+  readonly events: FakeEventLog;
+  #automations: Automation[] = [];
+  #runs: AutomationRun[] = [];
+  /** run id -> the Idempotency-Key it was started with. */
+  readonly #keys = new Map<string, string>();
+  /** sendKey -> the run it started (never expires, as the API's binding). */
+  readonly #bindings = new Map<string, AutomationRun>();
+  #ids = 0;
+
+  constructor(options: FakeAutomationsOptions = {}) {
+    this.#initial = structuredClone(options.automations ?? (FAKE_AUTOMATIONS as Automation[]));
+    this.#now = options.now ?? (() => new Date());
+    this.events = options.events ?? new FakeEventLog({ now: this.#now });
+    this.reset();
+  }
+
+  /** Back to the automations it was built with, no runs, ids restarting. Does not touch `events`. */
+  reset(): this {
+    this.#automations = structuredClone(this.#initial);
+    this.#runs = [];
+    this.#keys.clear();
+    this.#bindings.clear();
+    this.#ids = 0;
+    return this;
+  }
+
+  get automations(): Automation[] {
+    return structuredClone(this.#automations);
+  }
+
+  /** Every run, oldest first. */
+  get runs(): AutomationRun[] {
+    return structuredClone(this.#runs);
+  }
+
+  getRun(id: string): AutomationRun | undefined {
+    const run = this.#runs.find((r) => r.id === id);
+    return run === undefined ? undefined : structuredClone(run);
+  }
+
+  lastRun(): AutomationRun | undefined {
+    const last = this.#runs[this.#runs.length - 1];
+    return last === undefined ? undefined : structuredClone(last);
+  }
+
+  /** Adds an automation (defaults: active, a fresh UUID id, no event names). Returns a copy. */
+  addAutomation(init: Partial<Automation> = {}): Automation {
+    let n = ++this.#ids;
+    while (this.#automations.some((a) => a.id === uuidFor('a0000000', 1_000_000 + n))) n = ++this.#ids;
+    const automation: Automation = {
+      id: uuidFor('a0000000', 1_000_000 + n),
+      name: `Fake automation ${n}`,
+      status: 'active',
+      event_names: null,
+      sample_payload: null,
+      updated_at: this.#now().toISOString(),
+      ...structuredClone(init),
+    };
+    if (this.#automations.some((a) => a.id === automation.id)) throw new RangeError(`The fake already has ${automation.id}.`);
+    this.#automations.push(automation);
+    return structuredClone(automation);
+  }
+
+  /** Changes an automation (e.g. `{ status: 'paused' }`). Throws for an unknown id. */
+  updateAutomation(id: string, patch: Partial<Omit<Automation, 'id'>>): Automation {
+    const automation = this.#find(id);
+    Object.assign(automation, structuredClone(patch), { updated_at: patch.updated_at ?? this.#now().toISOString() });
+    return structuredClone(automation);
+  }
+
+  removeAutomation(id: string): this {
+    this.#automations.splice(this.#automations.indexOf(this.#find(id)), 1);
+    return this;
+  }
+
+  /**
+   * Moves a run on: `queued` -> `running` -> `succeeded`, `failed` or `cancelled` (a step may be
+   * skipped). A final status sets `finished_at` and records `automation_run.finished` with the
+   * run's `Idempotency-Key`. A final run never moves again: that throws.
+   */
+  setRunStatus(id: string, status: AutomationRunStatus, change: RunStatusChange = {}): AutomationRun {
+    const run = this.#runs.find((r) => r.id === id);
+    if (run === undefined) throw new RangeError(`The fake has no automation run ${id}.`);
+    if (!RUN_STATUSES.includes(status)) throw new RangeError(`Unknown run status ${String(status)}.`);
+    if (FINAL.includes(run.status)) throw new RangeError(`A ${run.status} run cannot move to ${status}.`);
+    if (status === 'queued' || (status === 'running' && run.status === 'running')) {
+      throw new RangeError(`A ${run.status} run cannot move to ${status}.`);
+    }
+    if (change.error !== undefined && status !== 'failed' && status !== 'cancelled') {
+      throw new RangeError('An error goes only with status failed or cancelled.');
+    }
+    run.status = status;
+    if (FINAL.includes(status)) {
+      const at = change.at === undefined ? this.#now().toISOString() : new Date(change.at).toISOString();
+      run.finished_at = at;
+      run.error = change.error ?? (status === 'failed' ? { code: 'unknown', message: 'Simulated failure.' } : null);
+      this.events.record(
+        'automation_run.finished',
+        { id: run.id, automation_id: run.automation_id, status, error: run.error, finished_at: at },
+        this.#keys.get(run.id) ?? null,
+        at,
+      );
+    }
+    return structuredClone(run);
+  }
+
+  // ── What the fakes answer ────────────────────────────────────────────────
+
+  /** `GET /automations` (`cursor`, `limit`). */
+  listAutomations(query: Record<string, string>): FakeOutcome<ListResponse<Automation>> {
+    const fields = queryProblems(query, ['cursor', 'limit']);
+    if (query.cursor !== undefined && (query.cursor === '' || query.cursor.length > 1024)) fields.push('cursor');
+    if (fields.length > 0) return invalidFields(fields);
+    const limit = parseLimit(query.limit)!;
+    let after: [string, string] | null = null;
+    if (query.cursor !== undefined) {
+      const parsed = decode(query.cursor);
+      const k = isObject(parsed) && parsed.v === 1 && Array.isArray(parsed.k) ? (parsed.k as unknown[]) : null;
+      if (k === null || k.length !== 2 || typeof k[0] !== 'string' || typeof k[1] !== 'string') {
+        return invalidFields(['cursor'], 'cursor is not valid; pass back a next_cursor exactly as it was returned');
+      }
+      after = [k[0], k[1]];
+    }
+    const rest = this.#automations
+      .filter((a) => after === null || a.updated_at < after[0] || (a.updated_at === after[0] && a.id < after[1]))
+      .sort((a, b) => (a.updated_at !== b.updated_at ? (a.updated_at < b.updated_at ? 1 : -1) : a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
+      .slice(0, limit + 1);
+    const served = rest.slice(0, limit);
+    const last = served[served.length - 1];
+    const hasMore = rest.length > limit;
+    return {
+      ok: true,
+      value: {
+        data: structuredClone(served),
+        next_cursor: hasMore && last !== undefined ? encode({ v: 1, k: [last.updated_at, last.id] }) : null,
+        has_more: hasMore,
+      },
+    };
+  }
+
+  getAutomation(id: string): FakeOutcome<Automation> {
+    const automation = this.#automations.find((a) => a.id === id);
+    return automation ? { ok: true, value: structuredClone(automation) } : refuse(404, 'not_found', 'No such automation.');
+  }
+
+  getAutomationRun(id: string): FakeOutcome<AutomationRun> {
+    const run = this.#runs.find((r) => r.id === id);
+    return run ? { ok: true, value: structuredClone(run) } : refuse(404, 'not_found', 'No such automation run.');
+  }
+
+  /** `POST /automations/{id}/runs` for a body `validateRunBody` passed. */
+  startRun(automationId: string, _body: CheckedRunBody, context: FakeRunContext = {}): FakeOutcome<AutomationRun> {
+    const automation = this.#automations.find((a) => a.id === automationId);
+    if (!automation) return refuse(404, 'not_found', 'No such automation.');
+    if (context.capabilities?.automations === false) {
+      return refuse(403, 'capability_disabled', 'Automations are not enabled for this account.', { capability: 'automations' });
+    }
+    if (automation.status !== 'active') {
+      return refuse(422, 'validation_failed', 'This automation is not active, so it cannot be run.', {
+        reason: AUTOMATION_NOT_ACTIVE_REASON,
+      });
+    }
+    const bound = context.sendKey === undefined ? undefined : this.#bindings.get(context.sendKey);
+    if (bound !== undefined) return { ok: true, value: structuredClone(bound), replayed: true };
+    let n = ++this.#ids;
+    while (this.#runs.some((r) => r.id === uuidFor('b0000000', n))) n = ++this.#ids;
+    const run: AutomationRun = {
+      id: uuidFor('b0000000', n),
+      automation_id: automation.id,
+      status: 'queued',
+      error: null,
+      created_at: this.#now().toISOString(),
+      finished_at: null,
+    };
+    this.#runs.push(run);
+    if (context.idempotencyKey !== undefined) this.#keys.set(run.id, context.idempotencyKey);
+    if (context.sendKey !== undefined) this.#bindings.set(context.sendKey, run);
+    return { ok: true, value: structuredClone(run) };
+  }
+
+  #find(id: string): Automation {
+    const automation = this.#automations.find((a) => a.id === id);
+    if (automation === undefined) throw new RangeError(`The fake has no automation ${id}.`);
+    return automation;
+  }
+}

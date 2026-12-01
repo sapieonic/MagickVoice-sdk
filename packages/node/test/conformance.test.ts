@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MagickVoice, MagickVoiceConfigError, MagickVoiceError } from '../src/index.js';
-import type { Me, PagePromise, RequestOptions, SendMessageParams } from '../src/index.js';
+import type { Me, MessageFailureCode, PagePromise, RequestOptions, RunAutomationParams, SendMessageParams } from '../src/index.js';
 import { FAKE_API_KEY, FAKE_IDENTITY, startFakeServer } from '../src/testing/index.js';
 import type { FakeServer, RecordedRequest, ScriptedResponse } from '../src/testing/index.js';
 
@@ -33,7 +33,13 @@ type CaseMethod =
   | 'get_template'
   | 'send_message'
   | 'get_message'
-  | 'list_messages';
+  | 'list_messages'
+  | 'list_automations'
+  | 'get_automation'
+  | 'run_automation'
+  | 'get_automation_run'
+  | 'list_events'
+  | 'verify_webhook';
 interface CaseCall {
   method: CaseMethod;
   body?: unknown;
@@ -44,11 +50,20 @@ interface CaseCall {
 interface ConformanceCase {
   name: string;
   description: string;
-  request: CaseCall & { override_headers?: Record<string, string | null> };
+  request: CaseCall & {
+    override_headers?: Record<string, string | null>;
+    webhook?: { raw_body: string; headers: Record<string, string>; secret: string; tolerance_sec?: number; now: string };
+  };
   setup?: CaseCall[];
-  fake_state?: { credits?: number | null; capabilities?: Record<string, boolean> };
+  fake_state?: { credits?: number | null; scopes?: string[]; capabilities?: Record<string, boolean> };
   clock_advance_ms?: number;
-  after_setup?: { credits?: number | null; connection_status?: Record<string, 'active' | 'inactive'> };
+  after_setup?: {
+    credits?: number | null;
+    connection_status?: Record<string, 'active' | 'inactive'>;
+    message_status?: Record<string, { status: 'sent' | 'delivered' | 'read' | 'failed'; failure?: string }>;
+    run_status?: Record<string, { status: 'running' | 'succeeded' | 'failed' | 'cancelled'; error?: { code: string; message: string } }>;
+    events?: Record<string, unknown>[];
+  };
   expect_fake_state?: { credits?: number | null; message_count?: number };
   client_options?: { api_key?: string; timeout_ms?: number; max_retries?: number };
   server: CaseResponse | CaseResponse[];
@@ -102,7 +117,7 @@ interface CallResult {
 }
 
 /** One call through the SDK's public method for `call.method` (lists walked to the end). */
-async function invoke(mv: MagickVoice, call: CaseCall, options: RequestOptions): Promise<CallResult> {
+async function invoke(mv: MagickVoice, call: ConformanceCase['request'], options: RequestOptions): Promise<CallResult> {
   const walk = async <T>(pager: PagePromise<T>): Promise<CallResult> => {
     const first = await pager;
     const items: T[] = [];
@@ -130,6 +145,26 @@ async function invoke(mv: MagickVoice, call: CaseCall, options: RequestOptions):
       return one(await mv.templates.get(call.id!, options));
     case 'get_message':
       return one(await mv.messages.get(call.id!, options));
+    case 'list_automations':
+      return walk(mv.automations.list(params, options));
+    case 'get_automation':
+      return one(await mv.automations.get(call.id!, options));
+    case 'get_automation_run':
+      return one(await mv.automationRuns.get(call.id!, options));
+    case 'list_events':
+      return walk(mv.events.list(params, options));
+    case 'run_automation': {
+      const run = await mv.automations.run(call.id!, call.body as RunAutomationParams, options);
+      return { data: run, requestId: run.requestId, idempotentReplayed: run.idempotentReplayed };
+    }
+    case 'verify_webhook': {
+      const w = call.webhook!;
+      const event = mv.webhooks.verify(w.raw_body, w.headers, w.secret, {
+        now: new Date(w.now),
+        ...(w.tolerance_sec === undefined ? {} : { toleranceSec: w.tolerance_sec }),
+      });
+      return { data: event, requestId: null };
+    }
     case 'send_message': {
       const sent = await mv.messages.send(call.body as SendMessageParams, options);
       return { data: sent, requestId: sent.requestId, idempotentReplayed: sent.idempotentReplayed };
@@ -214,6 +249,7 @@ describe('conformance', () => {
     if (c.fake_state?.credits !== undefined) server.messaging.setCredits(c.fake_state.credits);
     const identity = structuredClone(FAKE_IDENTITY) as Me;
     identity.capabilities = { ...identity.capabilities, ...c.fake_state?.capabilities };
+    if (c.fake_state?.scopes !== undefined) identity.scopes = c.fake_state.scopes as Me['scopes'];
     server.setIdentity(identity);
     const steps = Array.isArray(c.server) ? c.server : [c.server];
     for (const step of steps) {
@@ -242,6 +278,13 @@ describe('conformance', () => {
     for (const [id, status] of Object.entries(c.after_setup?.connection_status ?? {})) {
       server.messaging.updateConnection(id, { status });
     }
+    for (const [id, move] of Object.entries(c.after_setup?.message_status ?? {})) {
+      server.messaging.setMessageStatus(id, move.status, move.failure === undefined ? {} : { failure: move.failure as MessageFailureCode });
+    }
+    for (const [id, move] of Object.entries(c.after_setup?.run_status ?? {})) {
+      server.automationState.setRunStatus(id, move.status, move.error === undefined ? {} : { error: move.error });
+    }
+    for (const event of c.after_setup?.events ?? []) server.eventLog.add(event);
     const before = server.requests.length;
     delays.length = 0;
 

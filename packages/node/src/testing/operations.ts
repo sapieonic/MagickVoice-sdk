@@ -1,4 +1,7 @@
 import type { Me, Scope } from '@magickvoice/sdk';
+import { validateRunBody } from './automations.js';
+import type { CheckedRunBody, FakeAutomations } from './automations.js';
+import type { FakeEventLog } from './events.js';
 import { sendChecked, validateSendBody } from './messaging.js';
 import type { CheckedSendBody, FakeMessaging, FakeOutcome, FakeRefusal } from './messaging.js';
 
@@ -11,7 +14,12 @@ export type FakeMethod =
   | 'templates.get'
   | 'messages.send'
   | 'messages.get'
-  | 'messages.list';
+  | 'messages.list'
+  | 'automations.list'
+  | 'automations.get'
+  | 'automations.run'
+  | 'automationRuns.get'
+  | 'events.list';
 
 /** The `Retry-After` the API sends on a send's 429 when the messaging service gave none. */
 export const SEND_RETRY_AFTER_SECONDS = 30;
@@ -19,6 +27,8 @@ export const SEND_RETRY_AFTER_SECONDS = 30;
 /** What an operation answers from: resolved once per request by the fake that serves it. */
 export interface OperationContext {
   messaging: FakeMessaging;
+  automations: FakeAutomations;
+  events: FakeEventLog;
   identity: Me;
   /** The path's id, decoded. */
   id: string | undefined;
@@ -106,7 +116,52 @@ export const OPERATIONS: readonly Operation[] = [
       ctx.messaging[sendChecked](ctx.body as CheckedSendBody, {
         capabilities: ctx.identity.capabilities,
         sendKey: ctx.sendKey(),
+        ...(ctx.idempotencyKey === undefined ? {} : { idempotencyKey: ctx.idempotencyKey }),
       }),
+  },
+  {
+    ...read,
+    scope: 'automations.read',
+    name: 'automations.list',
+    pattern: /^\/integrations\/v1\/automations$/,
+    handle: (ctx) => ctx.automations.listAutomations(ctx.query),
+  },
+  {
+    ...read,
+    scope: 'automations.read',
+    name: 'automations.get',
+    pattern: /^\/integrations\/v1\/automations\/([^/]+)$/,
+    handle: (ctx) => ctx.automations.getAutomation(ctx.id!),
+  },
+  {
+    name: 'automations.run',
+    method: 'POST',
+    pattern: /^\/integrations\/v1\/automations\/([^/]+)\/runs$/,
+    scope: 'automations.trigger',
+    parseBody: 'always',
+    checkBody: validateRunBody,
+    idempotent: true,
+    successStatus: 202,
+    handle: (ctx) =>
+      ctx.automations.startRun(ctx.id!, ctx.body as CheckedRunBody, {
+        capabilities: ctx.identity.capabilities,
+        sendKey: ctx.sendKey(),
+        ...(ctx.idempotencyKey === undefined ? {} : { idempotencyKey: ctx.idempotencyKey }),
+      }),
+  },
+  {
+    ...read,
+    scope: 'automations.read',
+    name: 'automationRuns.get',
+    pattern: /^\/integrations\/v1\/automation-runs\/([^/]+)$/,
+    handle: (ctx) => ctx.automations.getAutomationRun(ctx.id!),
+  },
+  {
+    ...read,
+    scope: 'events.read',
+    name: 'events.list',
+    pattern: /^\/integrations\/v1\/events$/,
+    handle: (ctx) => ctx.events.list(ctx.query),
   },
   {
     name: '_test.items',

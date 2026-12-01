@@ -24,12 +24,25 @@ for (const [label, sdk, testing] of [
     'InsufficientCreditsError', 'ValidationError', 'NotFoundError', 'RateLimitError',
     'ConflictError', 'APIConnectionError', 'APITimeoutError', 'MagickVoiceConfigError',
     'Page', 'PagePromise', 'paginate', 'Connections', 'Templates', 'Messages',
+    'Automations', 'AutomationRuns', 'Events', 'WebhookSignatureError', 'isMessageEvent',
+    'isAutomationRunFinishedEvent',
   ]) {
     assert.equal(typeof sdk[name], 'function', `${label}: ${name}`);
   }
   assert.equal(typeof testing.FakeMagickVoice, 'function', `${label}: FakeMagickVoice`);
   assert.equal(typeof testing.startFakeServer, 'function', `${label}: startFakeServer`);
   assert.equal(typeof testing.FakeMessaging, 'function', `${label}: FakeMessaging`);
+  assert.equal(typeof testing.FakeAutomations, 'function', `${label}: FakeAutomations`);
+  assert.equal(typeof testing.FakeEventLog, 'function', `${label}: FakeEventLog`);
+
+  // A signed delivery from the testing entry verifies with the main entry; a changed body throws its class.
+  const event = { id: 'evt_1', type: 'call.custom', version: 1, occurred_at: '2026-01-02T00:00:00.000Z', account_id: 'acc', idempotency_key: null, data: {} };
+  const delivery = testing.signedDelivery(event, testing.FAKE_WEBHOOK_SECRET);
+  assert.deepEqual(sdk.webhooks.verify(delivery.rawBody, delivery.headers, testing.FAKE_WEBHOOK_SECRET), event, `${label}: webhooks.verify`);
+  assert.throws(
+    () => sdk.webhooks.verify(`${delivery.rawBody} `, delivery.headers, testing.FAKE_WEBHOOK_SECRET),
+    (err) => err instanceof sdk.WebhookSignatureError && err instanceof sdk.MagickVoiceError && err.code === 'mismatch',
+  );
   assert.ok(sdk.SEND_MESSAGE_VALIDATION_REASONS.includes('missing_variables'), `${label}: SEND_MESSAGE_VALIDATION_REASONS`);
 
   // The testing entry must throw the main entry's classes (one copy, so instanceof holds).
@@ -56,6 +69,13 @@ for (const [label, sdk, testing] of [
     let n = 0;
     for await (const _c of mv.connections.list({ limit: 1 })) n += 1;
     assert.equal(n, testing.FAKE_CONNECTIONS.length, `${label}: auto-paging`);
+    // Phase 3: a run, its finish, and the event feed paged with after.
+    const run = await mv.automations.run(testing.FAKE_AUTOMATIONS[0].id, { event_name: 'x' }, { idempotencyKey: `run-${label}` });
+    server.automationState.setRunStatus(run.id, 'succeeded');
+    assert.equal((await mv.automationRuns.get(run.id)).status, 'succeeded', `${label}: automationRuns.get`);
+    const types = [];
+    for await (const e of mv.events.list({ limit: 1 })) types.push(e.type);
+    assert.deepEqual(types, ['automation_run.finished'], `${label}: events.list`);
   } finally {
     await server.close();
   }
@@ -69,5 +89,6 @@ const fromCjs = cjs.errorForCode('rate_limited');
 const fromEsm = esm.errorForCode('capability_disabled');
 assert.ok(fromCjs instanceof esm.RateLimitError && fromCjs instanceof esm.MagickVoiceError, 'cjs error instanceof esm class');
 assert.ok(fromEsm instanceof cjs.PermissionDeniedError && !(fromEsm instanceof cjs.RateLimitError), 'esm error instanceof cjs class');
+assert.ok(new cjs.WebhookSignatureError('expired') instanceof esm.WebhookSignatureError, 'cjs WebhookSignatureError instanceof esm class');
 assert.deepEqual(pkg.dependencies ?? {}, {}, 'zero runtime dependencies');
 console.log(`check:dist passed (${checks} module systems)`);

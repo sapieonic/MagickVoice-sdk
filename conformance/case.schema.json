@@ -19,7 +19,7 @@
       "required": ["method"],
       "properties": {
         "method": {
-          "description": "me: GET /integrations/v1/me through the public method. post_test_echo: POST /integrations/v1/_test/echo through the SDK's low-level request (test-only route on the fake). list_connections, list_templates, list_messages: the public list method with params, walked to the end with the SDK's auto-pager. get_connection, get_template, get_message: the public method with id. send_message: the public send with body.",
+          "description": "me: GET /integrations/v1/me through the public method. post_test_echo: POST /integrations/v1/_test/echo through the SDK's low-level request (test-only route on the fake). list_connections, list_templates, list_messages: the public list method with params, walked to the end with the SDK's auto-pager. get_connection, get_template, get_message: the public method with id. send_message: the public send with body. list_automations, list_events: the public list method with params (list_events pages with after), walked to the end. get_automation, get_automation_run: the public get with id. run_automation: automations.run with id and body. verify_webhook: webhooks.verify with webhook; no HTTP request is made.",
           "enum": [
             "me",
             "post_test_echo",
@@ -29,12 +29,31 @@
             "get_template",
             "send_message",
             "get_message",
-            "list_messages"
+            "list_messages",
+            "list_automations",
+            "get_automation",
+            "run_automation",
+            "get_automation_run",
+            "list_events",
+            "verify_webhook"
           ]
         },
-        "body": { "description": "JSON body for post_test_echo (default {}) and send_message." },
+        "body": { "description": "JSON body for post_test_echo (default {}), send_message and run_automation." },
         "params": { "$ref": "#/$defs/listParams" },
-        "id": { "type": "string", "description": "The id for get_connection, get_template and get_message." },
+        "id": { "type": "string", "description": "The id for get_connection, get_template, get_message, get_automation, get_automation_run, and run_automation (the automation's)." },
+        "webhook": {
+          "description": "verify_webhook: the delivery as received and the verifier's inputs.",
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["raw_body", "headers", "secret", "now"],
+          "properties": {
+            "raw_body": { "type": "string", "description": "The body exactly as received (UTF-8 text)." },
+            "headers": { "type": "object", "additionalProperties": { "type": "string" }, "description": "The delivery's headers, names as given (any case)." },
+            "secret": { "type": "string", "description": "The integration's signing secret." },
+            "tolerance_sec": { "type": "integer", "minimum": 0, "description": "Default 300." },
+            "now": { "type": "string", "description": "The verifier's clock, an ISO 8601 date-time." }
+          }
+        },
         "options": { "$ref": "#/$defs/requestOptions" },
         "override_headers": {
           "description": "Runner hook, for cases about the fake's own refusals: on every attempt the runner's transport replaces these request headers after the SDK built the request (lower-case names; a string sets the header, null removes it). Stands in for a client that does not follow the rules.",
@@ -66,6 +85,7 @@
       "additionalProperties": false,
       "properties": {
         "credits": { "type": ["integer", "null"], "minimum": 0, "description": "Sends left before 402 insufficient_credits; null (the default) is unlimited." },
+        "scopes": { "type": "array", "items": { "type": "string" }, "description": "Replaces the fake identity's scopes." },
         "capabilities": {
           "type": "object",
           "additionalProperties": { "type": "boolean" },
@@ -88,6 +108,39 @@
           "type": "object",
           "description": "Connection id to its new status.",
           "additionalProperties": { "enum": ["active", "inactive"] }
+        },
+        "message_status": {
+          "type": "object",
+          "description": "Message id to the status it moves to (setMessageStatus); failed takes failure, a failure code.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["status"],
+            "properties": { "status": { "enum": ["sent", "delivered", "read", "failed"] }, "failure": { "type": "string" } }
+          }
+        },
+        "run_status": {
+          "type": "object",
+          "description": "Automation run id to the status it moves to (setRunStatus); error for failed or cancelled.",
+          "additionalProperties": {
+            "type": "object",
+            "additionalProperties": false,
+            "required": ["status"],
+            "properties": {
+              "status": { "enum": ["running", "succeeded", "failed", "cancelled"] },
+              "error": {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["code", "message"],
+                "properties": { "code": { "type": "string" }, "message": { "type": "string" } }
+              }
+            }
+          }
+        },
+        "events": {
+          "type": "array",
+          "description": "Events added to the fake's feed, in order: these fields over its defaults (a fresh evt_fake_ id, version 1, the clock's occurred_at, account_id acc_fake_0001, idempotency_key null, data {}).",
+          "items": { "type": "object" }
         }
       }
     },
@@ -161,7 +214,8 @@
                     "RateLimitError",
                     "ConflictError",
                     "APIConnectionError",
-                    "APITimeoutError"
+                    "APITimeoutError",
+                    "WebhookSignatureError"
                   ]
                 },
                 "code": { "type": "string" },

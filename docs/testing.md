@@ -286,6 +286,58 @@ is one that cannot leave the machine.
 It has the same controls (`enqueue`, `enqueueError`, `requests`, `reset`, ...) plus `dispose()`
 to cancel delayed answers.
 
+## Automations, runs and events
+
+Both fakes also serve the automation routes and the event feed (see
+[automations and events](automations-and-events.md)): `GET /automations` (newest `updated_at`
+first, `has_more`), `GET /automations/{id}`, `POST /automations/{id}/runs` (202),
+`GET /automation-runs/{id}`, `GET /events?after=&limit=`. `FAKE_IDENTITY` holds every scope
+(`messaging.send`, `messaging.read`, `automations.read`, `automations.trigger`, `events.read`);
+give the fake an identity without one to test the 403.
+
+State, on `fake.automationState` / `server.automationState` (a `FakeAutomations`) and
+`fake.eventLog` / `server.eventLog` (a `FakeEventLog`, shared with `messaging`); both are reset
+with the fake:
+
+| `FAKE_AUTOMATIONS` | id | |
+|---|---|---|
+| "Payment follow-up", active | `a0000000-0000-4000-8000-000000000001` | expects `call.dispositioned`, with a sample payload |
+| "Old flow", paused | `a0000000-0000-4000-8000-000000000002` | a run is 422 `automation_not_active` |
+| "Draft flow", draft | `a0000000-0000-4000-8000-000000000003` | the same |
+
+- A run is checked in this order: the scope `automations.trigger`, the body (400 with
+  `details.fields`: `event_name` 1 to 128 characters, `variables` string values, `data` an
+  object, no other field), the `Idempotency-Key` rules, the automation (404), the
+  `automations` capability (403 `capability_disabled`, only an explicit `false`), `active` (422
+  `validation_failed`, `details.reason` `automation_not_active`). Accepted, it is `queued`;
+  the same key and body again answer it (`idempotentReplayed`), after the 24 h window too.
+- `automationState.addAutomation(partial)`, `updateAutomation(id, patch)`,
+  `removeAutomation(id)`; `runs`, `getRun(id)`, `lastRun()`.
+- `automationState.setRunStatus(id, status, { error?, at? })`: `queued` -> `running` ->
+  `succeeded`, `failed` (default error `{ code: 'unknown' }`) or `cancelled`. A final status
+  sets `finished_at` and records `automation_run.finished` carrying the run's `Idempotency-Key`.
+- A message sent through a fake **with an `Idempotency-Key`** records `message.<status>` on each
+  `setMessageStatus` (data: the message as it then is; `idempotency_key`: the send's key). A
+  message seeded with `addMessage` records none (only messages an integration sent produce
+  events).
+- `eventLog.events`, `lastEvent()`, `add(partial)` (any event: another type, another version, a
+  bad shape), `expire(before?)` (drops events, as retention does; a cursor before them is then
+  400 `invalid_request`), `accountId` (default `acc_fake_0001`). Event ids are
+  `evt_fake_000001`, ... from the reset.
+
+Signing deliveries for a receiver's tests (written apart from `webhooks.verify`, so a fault in
+either shows against the other):
+
+```ts
+import { FAKE_WEBHOOK_SECRET, signedDelivery, signWebhook } from '@magickvoice/sdk/testing';
+
+fake.messaging.setMessageStatus(sent.id, 'delivered');
+const delivery = signedDelivery(fake.eventLog.lastEvent(), FAKE_WEBHOOK_SECRET);
+await request(app).post('/webhooks/magickvoice').set(delivery.headers).send(delivery.rawBody);
+
+signWebhook(rawBody, secret, { timestamp: new Date(), deliveryId, extraSecrets: [oldSecret] });
+```
+
 ## ESM and CommonJS together
 
 If your app loads the SDK as ESM and your test runner loads it as CommonJS (or the other way

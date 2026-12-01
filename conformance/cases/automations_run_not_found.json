@@ -1,0 +1,27 @@
+{
+  "name": "automations_run_not_found",
+  "description": "A run of an unknown automation: 404 not_found.",
+  "request": {
+    "method": "run_automation",
+    "id": "a0000000-0000-4000-8000-0000000000ff",
+    "body": {
+      "event_name": "call.dispositioned",
+      "variables": {
+        "customer_name": "Asha"
+      },
+      "data": {
+        "call_id": "call_1"
+      }
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "NotFoundError",
+      "code": "not_found",
+      "status": 404,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 1
+}

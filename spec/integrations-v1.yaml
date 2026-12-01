@@ -547,7 +547,7 @@ components:
         data:
           type: object
           additionalProperties: {}
-          description: "message.*: the Message (as GET /messages/{id} returns it) plus message_id (= id). automation_run.finished: { id, automation_id, status (succeeded | failed | cancelled), error (code, message; when not succeeded), finished_at, event_name }."
+          description: "message.*: the Message (as GET /messages/{id} returns it) plus message_id (= id). automation_run.finished: { id, automation_id, status (succeeded | failed | cancelled), error (code, message; null when succeeded), finished_at, event_name }."
       required:
         - id
         - type

@@ -452,7 +452,7 @@ export interface components {
             account_id: string;
             /** @description message.*: the Idempotency-Key the message was sent with (POST /messages). automation_run.finished: the Idempotency-Key the run was started with. Null for a message sent before events existed. */
             idempotency_key: string | null;
-            /** @description message.*: the Message (as GET /messages/{id} returns it) plus message_id (= id). automation_run.finished: { id, automation_id, status (succeeded | failed | cancelled), error (code, message; when not succeeded), finished_at, event_name }. */
+            /** @description message.*: the Message (as GET /messages/{id} returns it) plus message_id (= id). automation_run.finished: { id, automation_id, status (succeeded | failed | cancelled), error (code, message; null when succeeded), finished_at, event_name }. */
             data: {
                 [key: string]: unknown;
             };

@@ -1,6 +1,6 @@
 {
-  "name": "automations_run_not_active",
-  "description": "A run of a paused automation: 422 validation_failed, details.reason automation_not_active.",
+  "name": "automations_run_paused",
+  "description": "A run of a paused automation: 422 validation_failed, details.reason automation_paused.",
   "request": {
     "method": "run_automation",
     "id": "a0000000-0000-4000-8000-000000000002",
@@ -22,7 +22,7 @@
       "status": 422,
       "retryable": false,
       "details": {
-        "reason": "automation_not_active"
+        "reason": "automation_paused"
       }
     }
   },

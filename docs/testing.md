@@ -302,22 +302,26 @@ with the fake:
 | `FAKE_AUTOMATIONS` | id | |
 |---|---|---|
 | "Payment follow-up", active | `a0000000-0000-4000-8000-000000000001` | expects `call.dispositioned`, with a sample payload |
-| "Old flow", paused | `a0000000-0000-4000-8000-000000000002` | a run is 422 `automation_not_active` |
+| "Old flow", paused | `a0000000-0000-4000-8000-000000000002` | a run is 422 `automation_paused` |
 | "Draft flow", draft | `a0000000-0000-4000-8000-000000000003` | the same |
 
 - A run is checked in this order: the scope `automations.trigger`, the body (400 with
-  `details.fields`: `event_name` 1 to 128 characters, `variables` string values, `data` an
-  object, no other field), the `Idempotency-Key` rules, the automation (404), the
+  `details.fields`: `event_name` letters, digits and `. _ : -`, 1 to 128; `variables` at most 50,
+  names `[A-Za-z0-9_]{1,64}`, values text up to 2000; `data` an object of at most 16 KiB; no
+  other field), the `Idempotency-Key` rules, the automation (404), the
   `automations` capability (403 `capability_disabled`, only an explicit `false`), `active` (422
-  `validation_failed`, `details.reason` `automation_not_active`). Accepted, it is `queued`;
+  `validation_failed`, `details.reason` `automation_paused`). Accepted, it is `queued`;
   the same key and body again answer it (`idempotentReplayed`), after the 24 h window too.
 - `automationState.addAutomation(partial)`, `updateAutomation(id, patch)`,
   `removeAutomation(id)`; `runs`, `getRun(id)`, `lastRun()`.
 - `automationState.setRunStatus(id, status, { error?, at? })`: `queued` -> `running` ->
-  `succeeded`, `failed` (default error `{ code: 'unknown' }`) or `cancelled`. A final status
-  sets `finished_at` and records `automation_run.finished` carrying the run's `Idempotency-Key`.
+  `succeeded`, `failed` (default error `engine_error`) or `cancelled` (default `cancelled`);
+  `error` is `{ code, message }` or a code alone (the API's copy). A final status sets
+  `finished_at` and records `automation_run.finished` (data `id`, `automation_id`, `status`,
+  `error`, `finished_at`, `event_name`) carrying the run's `Idempotency-Key`.
 - A message sent through a fake **with an `Idempotency-Key`** records `message.<status>` on each
-  `setMessageStatus` (data: the message as it then is; `idempotency_key`: the send's key). A
+  `setMessageStatus` (data: the message as it then is, plus `message_id`; `idempotency_key`:
+  the send's key). A
   message seeded with `addMessage` records none (only messages an integration sent produce
   events).
 - `eventLog.events`, `lastEvent()`, `add(partial)` (any event: another type, another version, a

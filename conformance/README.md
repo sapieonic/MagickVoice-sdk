@@ -67,10 +67,11 @@ A runner in any language:
    active, `...0002` paused, `...0003` draft; listed newest `updated_at` first with `has_more`,
    the cursor base64url (no padding) of `{"v":1,"k":[<updated_at>,<id>]}`. A run is checked in
    this order: scope `automations.trigger` (403), the body schema (400 with `details.fields`:
-   `event_name` 1 to 128 characters, `variables` string values, `data` an object, no other
+   `event_name` `[A-Za-z0-9_.:-]{1,128}`, `variables` at most 50 with names
+   `[A-Za-z0-9_]{1,64}` and text values up to 2000, `data` an object of at most 16 KiB, no other
    field), then the key's rules, then the automation (404), the `automations` capability (403
    `capability_disabled`), `active` (422 `validation_failed`, `details.reason`
-   `automation_not_active`); accepted, 202 and the run `queued`. Run ids are
+   `automation_paused`); accepted, 202 and the run `queued`. Run ids are
    `b0000000-0000-4000-8000-` and a 12-digit count from 1 after the reset. Reads take scope
    `automations.read`, `GET /events` scope `events.read` (the fake identity holds all five scopes
    unless `fake_state.scopes` says otherwise).
@@ -79,10 +80,12 @@ A runner in any language:
    `occurred_at` is the clock, `account_id` `acc_fake_0001`. Its cursor is base64url of
    `{"v":1,"s":<n>}` (the last served event's place); a page carries `has_more` and, even when it
    is false, a `next_cursor` to resume from (the `after` sent, or null, when it served nothing).
-   A message sent with an `Idempotency-Key` records `message.<status>` on each status move (data:
-   the message as it then is; `idempotency_key`: the send's key); a run reaching `succeeded`,
-   `failed` or `cancelled` records `automation_run.finished` (data: `id`, `automation_id`,
-   `status`, `error`, `finished_at`; the run's key). An `after` it cannot read is 400
+   A page is 100 events unless `limit` says otherwise. A message sent with an `Idempotency-Key`
+   records `message.<status>` on each status move (data: the message as it then is plus
+   `message_id`; `idempotency_key`: the send's key); a run reaching `succeeded`, `failed` or
+   `cancelled` records `automation_run.finished` (data: `id`, `automation_id`, `status`,
+   `error` (default `engine_error` on `failed`, `cancelled` on `cancelled`, with the API's
+   message for the code), `finished_at`, `event_name`; the run's key). An `after` it cannot read is 400
    `invalid_request` with `details.fields: ["after"]`.
 
    The messaging routes answer from the fake's default fixtures (`FAKE_CONNECTIONS`,
@@ -141,10 +144,12 @@ HTTP attempt and during the wait between retries stops the call with no further 
 
 Automations and events (`automations_*`, `automation_runs_*`, `events_*`): list paging with
 `has_more` (and `next_cursor` left out), gets and their 404, the scopes' 403s, a run with the
-caller's key and a generated one, its replay and `idempotency_key_reused`, 422
-`automation_not_active`, 404, 403 `capability_disabled`, the body schema's 400, a 503 retried with
+caller's key and a generated one, its replay (also after the 24 h window) and
+`idempotency_key_reused`, 422
+`automation_paused`, 404, 403 `capability_disabled`, the body schema's 400, a 503 retried with
 the same key and body, `.`/`..` refused; the event feed paged with `after`, a page with
-`has_more: false` ending the walk, `has_more: true` with no cursor and a repeated cursor as
+`has_more: false` ending the walk (also when it hands back the cursor it was asked with),
+`has_more: true` with no cursor and a repeated cursor as
 `unexpected_response`, an unreadable `after`, and the events recorded for a message's moves and a
 finished run. `webhooks.verify` (`webhook_verify_*`): a good delivery, header names in any case,
 rotation (several `v1`), the tolerance's edge and the caller's own tolerance; `missing_headers`,

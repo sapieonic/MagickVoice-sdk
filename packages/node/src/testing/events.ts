@@ -100,7 +100,8 @@ export class FakeEventLog {
     const fields = queryProblems(query, ['after', 'limit']);
     if (query.after !== undefined && query.after === '') fields.push('after');
     if (fields.length > 0) return invalidFields(fields);
-    const limit = parseLimit(query.limit)!;
+    // The feed's page is 100 unless asked (the lists' default is 25).
+    const limit = query.limit === undefined || query.limit.trim() === '' ? 100 : parseLimit(query.limit)!;
     let after = 0;
     if (query.after !== undefined) {
       const parsed = decode(query.after);

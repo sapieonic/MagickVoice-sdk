@@ -1,6 +1,6 @@
 {
   "name": "events_list_run_finished",
-  "description": "A run that ends records automation_run.finished with the run's Idempotency-Key.",
+  "description": "A run that ends records automation_run.finished (its error, finished_at and the event_name it was started with) with the run's Idempotency-Key.",
   "request": {
     "method": "list_events"
   },
@@ -51,7 +51,8 @@
             "code": "step_failed",
             "message": "A step failed."
           },
-          "finished_at": "2026-01-02T00:00:00.000Z"
+          "finished_at": "2026-01-02T00:00:00.000Z",
+          "event_name": "call.dispositioned"
         }
       }
     ]

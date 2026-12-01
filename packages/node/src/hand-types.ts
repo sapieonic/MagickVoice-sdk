@@ -30,7 +30,11 @@ export interface Automation {
 /** `queued` -> `running` -> `succeeded`, `failed` or `cancelled` (the last three are final). */
 export type AutomationRunStatus = 'queued' | 'running' | 'succeeded' | 'failed' | 'cancelled';
 
-/** Why a run failed or was cancelled. Branch on `code`, never on `message`. */
+/**
+ * Why a run failed or was cancelled. Branch on `code`, never on `message`. Codes so far:
+ * `conditions_not_met`, `event_not_accepted`, `automation_paused`, `automation_deleted`,
+ * `cancelled`, `engine_error`; a newer API may add others.
+ */
 export interface AutomationRunError {
   code: string;
   message: string;
@@ -48,11 +52,11 @@ export interface AutomationRun {
 
 /** The body of `automations.run`. */
 export interface RunAutomationParams {
-  /** Whatever names the event on the caller's side, e.g. `call.dispositioned`. */
+  /** Your name for what happened, e.g. `call.dispositioned`: letters, digits and `. _ : -`, 1 to 128. */
   event_name: string;
-  /** Values for the automation's variables. */
+  /** Text values the automation reads as `variables.<name>` (at most 50; names `[A-Za-z0-9_]`, up to 64). */
   variables?: Record<string, string>;
-  /** The event's own data. */
+  /** Any JSON object (at most 16 KiB) the automation reads as `event.data`. */
   data?: Record<string, unknown>;
 }
 
@@ -86,9 +90,10 @@ interface EventEnvelope {
   idempotency_key: string | null;
 }
 
-/** The message projection a `message.*` event carries. */
+/** The message a `message.*` event carries: the v1 `Message`, plus `message_id` (= `id`). */
 export interface MessageEventData {
   id: string;
+  message_id?: string;
   status: MessageStatus;
   to: string;
   /** Set on `message.failed`. */
@@ -113,6 +118,8 @@ export interface AutomationRunFinishedEvent extends EventEnvelope {
     status: Extract<AutomationRunStatus, 'succeeded' | 'failed' | 'cancelled'>;
     error?: AutomationRunError | null;
     finished_at?: string | null;
+    /** The `event_name` the run was started with. */
+    event_name?: string;
     [field: string]: unknown;
   };
 }

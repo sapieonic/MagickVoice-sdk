@@ -54,7 +54,8 @@
           "sent_at": "2026-01-02T00:00:00.000Z",
           "delivered_at": null,
           "read_at": null,
-          "failed_at": null
+          "failed_at": null,
+          "message_id": "3e000000-0000-4000-8000-000000000001"
         }
       }
     ]

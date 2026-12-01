@@ -14,7 +14,7 @@ import {
 import type { MagickVoiceClient, MagickVoiceEvent, Me, SendMessageParams ,
   Page} from '../src/index.js';
 import {
-  AUTOMATION_NOT_ACTIVE_REASON,
+  AUTOMATION_PAUSED_REASON,
   FAKE_API_KEY,
   FAKE_AUTOMATIONS,
   FAKE_CONNECTIONS,
@@ -137,10 +137,14 @@ describe.each(subjects)('automations ($name)', (s) => {
     for (const id of [PAUSED, DRAFT]) {
       const err = await caught<ValidationError>(s.client().automations.run(id, runBody));
       expect(err).toBeInstanceOf(ValidationError);
-      expect([err.status, err.code, err.details]).toEqual([422, 'validation_failed', { reason: AUTOMATION_NOT_ACTIVE_REASON }]);
+      expect([err.status, err.code, err.details]).toEqual([422, 'validation_failed', { reason: AUTOMATION_PAUSED_REASON }]);
     }
     const bad = await caught<ValidationError>(s.client().automations.run(ACTIVE, { event_name: '', variables: { a: 1 as never }, extra: 1 } as never));
     expect([bad.status, bad.code, bad.details]).toEqual([400, 'invalid_request', { fields: ['event_name', 'variables.a', '(body)'] }]);
+    const names = await caught<ValidationError>(
+      s.client().automations.run(ACTIVE, { event_name: 'call dispositioned', variables: { 'bad-name': 'x' }, data: { big: 'x'.repeat(16 * 1024) } }),
+    );
+    expect(names.details).toEqual({ fields: ['event_name', 'variables.bad-name', 'data'] });
     const me = structuredClone(FAKE_IDENTITY) as Me;
     me.capabilities = { ...me.capabilities, automations: false };
     s.setIdentity(me);
@@ -180,11 +184,26 @@ describe.each(subjects)('automations ($name)', (s) => {
       occurred_at: NOW.toISOString(),
       account_id: FAKE_IDENTITY.account.id,
       idempotency_key: 'run_7',
-      data: { id: run.id, automation_id: ACTIVE, status: 'failed', error: { code: 'step_failed', message: 'A step failed.' }, finished_at: NOW.toISOString() },
+      data: {
+        id: run.id,
+        automation_id: ACTIVE,
+        status: 'failed',
+        error: { code: 'step_failed', message: 'A step failed.' },
+        finished_at: NOW.toISOString(),
+        event_name: 'call.dispositioned',
+      },
     });
     expect(isAutomationRunFinishedEvent(event)).toBe(true);
     expect(await s.client().automationRuns.get(run.id)).toMatchObject({ status: 'failed', finished_at: NOW.toISOString() });
     expect(() => s.automations().setRunStatus(run.id, 'succeeded')).toThrow(RangeError);
+    // A code alone takes the API's copy; failed and cancelled have a default error, succeeded none.
+    const other = await s.client().automations.run(ACTIVE, runBody, { idempotencyKey: 'run_8' });
+    expect(s.automations().setRunStatus(other.id, 'cancelled').error).toEqual({ code: 'cancelled', message: 'A person stopped this run.' });
+    const third = await s.client().automations.run(ACTIVE, runBody, { idempotencyKey: 'run_9' });
+    expect(s.automations().setRunStatus(third.id, 'failed', { error: 'event_not_accepted' }).error).toEqual({
+      code: 'event_not_accepted',
+      message: 'The automation does not listen for this event name, so it did nothing.',
+    });
   });
 });
 
@@ -202,7 +221,7 @@ describe.each(subjects)('events ($name)', (s) => {
       ['message.read', 'run_abc'],
     ]);
     expect(events.every(isMessageEvent)).toBe(true);
-    expect(events[1]!.data).toMatchObject({ id: sent.id, status: 'read', to: '+919876543210' });
+    expect(events[1]!.data).toMatchObject({ id: sent.id, message_id: sent.id, status: 'read', to: '+919876543210' });
   });
 
   it('pages oldest first with after; the last page keeps a cursor to resume from', async () => {

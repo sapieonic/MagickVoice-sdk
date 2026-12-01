@@ -9,7 +9,7 @@ export const FAKE_WEBHOOK_SECRET = 'whsec_00112233445566778899aabbccddeeff001122
 export interface SignWebhookOptions {
   /** The delivery's time, unix seconds or a Date. Default now. */
   timestamp?: number | Date;
-  /** `X-Magick-Delivery-Id`. Default a fresh UUID. */
+  /** `X-Magick-Delivery-Id`. Default the event's `id` (`signedDelivery`), else a fresh UUID. */
   deliveryId?: string;
   /** Extra `v1=` signatures to append (e.g. one by an older secret, during a rotation). */
   extraSecrets?: string[];
@@ -51,5 +51,9 @@ export function signWebhook(rawBody: string, secret: string, options: SignWebhoo
 
 /** `signWebhook(JSON.stringify(event), secret, options)`: an event (e.g. from `eventLog.events`) as a delivery. */
 export function signedDelivery(event: unknown, secret: string, options: SignWebhookOptions = {}): SignedDelivery {
-  return signWebhook(JSON.stringify(event), secret, options);
+  const id = typeof event === 'object' && event !== null ? (event as { id?: unknown }).id : undefined;
+  return signWebhook(JSON.stringify(event), secret, {
+    ...(typeof id === 'string' ? { deliveryId: id } : {}),
+    ...options,
+  });
 }

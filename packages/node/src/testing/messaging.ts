@@ -529,7 +529,7 @@ export class FakeMessaging {
    *
    * A message sent through the fake with an `Idempotency-Key` records the event for its new status
    * (`message.sent`, `message.delivered`, `message.read`, `message.failed`; one per move, data the
-   * message as it now is, `idempotency_key` the send's key) in `events`.
+   * message as it now is plus `message_id` (= `id`), `idempotency_key` the send's key) in `events`.
    */
   setMessageStatus(id: string, status: MessageStatus, change: MessageStatusChange = {}): Message {
     const message = this.#find(this.#messages, id, 'message');
@@ -554,7 +554,9 @@ export class FakeMessaging {
     }
     message.updated_at = at;
     const key = this.#keys.get(message.id);
-    if (key !== undefined) this.events.record(`message.${message.status}`, structuredClone(message), key, at);
+    if (key !== undefined) {
+      this.events.record(`message.${message.status}`, { ...structuredClone(message), message_id: message.id }, key, at);
+    }
     return structuredClone(message);
   }
 

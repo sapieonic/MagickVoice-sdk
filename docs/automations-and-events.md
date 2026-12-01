@@ -34,8 +34,10 @@ run.status;             // 'queued' (202)
 run.idempotentReplayed; // true when the same key and body were sent before
 ```
 
-`event_name` is yours: whatever names the event on your side. `variables` are strings for the
-automation's variables, `data` any object about the event.
+`event_name` is yours: whatever names the event on your side (letters, digits and `. _ : -`, 1
+to 128). `variables` are text values the automation reads as `variables.<name>` (at most 50,
+names `[A-Za-z0-9_]` up to 64, values up to 2000 characters), `data` any JSON object (at most
+16 KiB) it reads as `event.data`.
 
 `run` always sends an `Idempotency-Key` (yours, or a generated UUID), the same on every retry, so
 a retried call never starts a second run: the same key and body answer the original run, the same
@@ -43,11 +45,14 @@ key with another body is `ConflictError` `idempotency_key_reused`. Pass your own
 call itself may be repeated (a job retry, a restart). Refusals: `NotFoundError` (no such
 automation), `PermissionDeniedError` `capability_disabled` (automations switched off for the
 account) or `permission_denied` (the scope), `ValidationError` 422 `validation_failed` with
-`details.reason` `automation_not_active` (paused or draft), `ValidationError` 400 for a body that
-is not `{ event_name, variables?, data? }`.
+`details.reason` `automation_paused`, `ValidationError` 400 for a body that is not
+`{ event_name, variables?, data? }` as above.
 
 A run goes `queued` -> `running` -> `succeeded`, `failed` or `cancelled`; a failed or cancelled
-one has `error: { code, message }` (branch on `code`). Follow it with
+one has `error: { code, message }` (branch on `code`: `conditions_not_met`,
+`event_not_accepted`, `automation_paused`, `automation_deleted`, `cancelled`, `engine_error`; a
+run whose `event_name` the automation does not list is recorded and ends `cancelled` with
+`event_not_accepted`). Follow it with
 `mv.automationRuns.get(run.id)`, or wait for its `automation_run.finished` event.
 
 ## Events
@@ -60,8 +65,8 @@ Every event has the same envelope:
 
 | `type` | `data` | `idempotency_key` |
 |---|---|---|
-| `message.sent`, `message.delivered`, `message.read`, `message.failed` | the message (`id`, `status`, `to`, and on `failed` its `failure.code`) | the key the message was sent with (`messages.send`) |
-| `automation_run.finished` | `{ id, automation_id, status, error?, finished_at }` (`succeeded`, `failed` or `cancelled`) | the key the run was started with |
+| `message.sent`, `message.delivered`, `message.read`, `message.failed` | the message as `messages.get` returns it (`id`, `status`, `to`, on `failed` its `failure.code`), plus `message_id` (= `id`) | the key the message was sent with (`messages.send`) |
+| `automation_run.finished` | `{ id, automation_id, status, error, finished_at, event_name }` (`succeeded`, `failed` or `cancelled`) | the key the run was started with |
 
 Only messages your integration sent through this API produce events, and only to your
 integration. Delivery is **at least once**: de-duplicate on the event's `id`. A newer API may add
@@ -89,8 +94,8 @@ for await (const page of (await mv.events.list({ ...(cursor ? { after: cursor } 
 }
 ```
 
-A cursor older than what the API still keeps is refused (400 `invalid_request`): list again
-without `after`.
+A page is 100 events unless you pass `limit`. A cursor older than what the API still keeps is
+refused (400 `invalid_request`): list again without `after`.
 
 ## Signed deliveries: `webhooks.verify`
 
@@ -100,7 +105,7 @@ signing secret (`whsec_...`, shown once when it is made):
 ```
 X-Magick-Timestamp: 1767312000
 X-Magick-Signature: t=1767312000,v1=<hex HMAC-SHA256(secret, "1767312000.<raw body>")>
-X-Magick-Delivery-Id: <id of this delivery attempt>
+X-Magick-Delivery-Id: <the event's id>
 ```
 
 Verify it with the body **exactly as received**, before parsing it:

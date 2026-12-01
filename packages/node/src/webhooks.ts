@@ -1,7 +1,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { MagickVoiceConfigError, WebhookSignatureError } from './errors.js';
 import { isObject } from './internal.js';
-import type { AutomationRunFinishedEvent, MagickVoiceEvent, MessageEvent } from './types.js';
+import type { AutomationRunFinishedEvent, AutomationRunStatus, EventType, MagickVoiceEvent, MessageEvent, MessageEventType } from './types.js';
 
 /** The headers of a signed delivery (lower case, as Node reads them). */
 export const WEBHOOK_TIMESTAMP_HEADER = 'x-magick-timestamp';
@@ -14,8 +14,12 @@ export const MAX_WEBHOOK_SIGNATURES = 8;
 
 const TIMESTAMP = /^\d{1,12}$/;
 const HEX_SIGNATURE = /^[0-9a-f]{64}$/;
-const MESSAGE_EVENT_TYPES: readonly string[] = ['message.sent', 'message.delivered', 'message.read', 'message.failed'];
-const FINAL_RUN_STATUSES: readonly string[] = ['succeeded', 'failed', 'cancelled'];
+const MESSAGE_EVENT_TYPES = ['message.sent', 'message.delivered', 'message.read', 'message.failed'] as const satisfies readonly MessageEventType[];
+const KNOWN_EVENT_TYPES = [...MESSAGE_EVENT_TYPES, 'automation_run.finished'] as const satisfies readonly EventType[];
+const FINAL_RUN_STATUSES = ['succeeded', 'failed', 'cancelled'] as const satisfies readonly AutomationRunStatus[];
+type AssertNever<T extends never> = T;
+// Fails to compile when the spec adds an event type this file does not read.
+export type _EveryEventTypeRead = AssertNever<Exclude<EventType, (typeof KNOWN_EVENT_TYPES)[number]>>;
 
 /** A delivery's headers: a `Headers`, or Node's `req.headers` (any letter case). */
 export type WebhookHeaders = Headers | Readonly<Record<string, string | readonly string[] | undefined>>;
@@ -101,7 +105,7 @@ function isEnvelope(value: unknown): value is Record<string, unknown> & MagickVo
 
 /** A `message.*` event at version 1 whose data names its message and status. */
 export function isMessageEvent(event: unknown): event is MessageEvent {
-  if (!isEnvelope(event) || event.version !== 1 || !MESSAGE_EVENT_TYPES.includes(event.type)) return false;
+  if (!isEnvelope(event) || event.version !== 1 || !(MESSAGE_EVENT_TYPES as readonly string[]).includes(event.type)) return false;
   const data = event.data;
   return isObject(data) && typeof data.id === 'string' && data.id !== '' && typeof data.status === 'string';
 }
@@ -116,14 +120,14 @@ export function isAutomationRunFinishedEvent(event: unknown): event is Automatio
     data.id !== '' &&
     typeof data.automation_id === 'string' &&
     typeof data.status === 'string' &&
-    FINAL_RUN_STATUSES.includes(data.status)
+    (FINAL_RUN_STATUSES as readonly string[]).includes(data.status)
   );
 }
 
 /** The event `value` is, or null: a known type at version 1 must have its data's shape; any other type or version is accepted as is. */
 function readEvent(value: unknown): MagickVoiceEvent | null {
   if (!isEnvelope(value)) return null;
-  if (value.version === 1 && (MESSAGE_EVENT_TYPES.includes(value.type) || value.type === 'automation_run.finished')) {
+  if (value.version === 1 && (KNOWN_EVENT_TYPES as readonly string[]).includes(value.type)) {
     return isMessageEvent(value) || isAutomationRunFinishedEvent(value) ? value : null;
   }
   return value;

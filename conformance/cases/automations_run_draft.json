@@ -1,0 +1,30 @@
+{
+  "name": "automations_run_draft",
+  "description": "A run of a draft automation (any that is not active): 422 validation_failed, details.reason automation_paused.",
+  "request": {
+    "method": "run_automation",
+    "id": "a0000000-0000-4000-8000-000000000003",
+    "body": {
+      "event_name": "call.dispositioned",
+      "variables": {
+        "customer_name": "Asha"
+      },
+      "data": {
+        "call_id": "call_1"
+      }
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "validation_failed",
+      "status": 422,
+      "retryable": false,
+      "details": {
+        "reason": "automation_paused"
+      }
+    }
+  },
+  "expect_attempts": 1
+}

@@ -12,8 +12,7 @@ Guide for agents working in this repo: MagickVoice SDKs. Node.js now (`packages/
 - `packages/node/src/`: `client.ts` (MagickVoice, request loop), `resources.ts` (connections,
   templates, messages, automations, automation runs, events), `webhooks.ts` (`webhooks.verify`),
   `errors.ts` (classes, the code table, response mapping), `retry.ts` (backoff, Retry-After),
-  `pagination.ts`, `types.ts` (wraps `generated/v1.ts`), `hand-types.ts` (phase 3 types not yet in
-  the spec; deleted once the spec has them), `internal.ts`, `testing/` (the
+  `pagination.ts`, `types.ts` (wraps `generated/v1.ts`), `internal.ts`, `testing/` (the
   `@magickvoice/sdk/testing` subpath: `FakeMagickVoice`, fake server, `messaging.ts`,
   `automations.ts` and `events.ts` the state both fakes answer from, `webhooks.ts` the signer).
 - `conformance/`: language-neutral cases (`cases/*.json`, `case.schema.json`, `README.md`).

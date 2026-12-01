@@ -4,7 +4,7 @@ import { readFileSync, readdirSync } from 'node:fs';
 import { Ajv2020 } from 'ajv/dist/2020.js';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { MagickVoice, MagickVoiceConfigError, MagickVoiceError } from '../src/index.js';
-import type { Me, MessageFailureCode, PagePromise, RequestOptions, RunAutomationParams, SendMessageParams } from '../src/index.js';
+import type { AutomationRunError, Me, MessageFailureCode, PagePromise, RequestOptions, RunAutomationParams, SendMessageParams } from '../src/index.js';
 import { FAKE_API_KEY, FAKE_IDENTITY, startFakeServer } from '../src/testing/index.js';
 import type { FakeServer, RecordedRequest, ScriptedResponse } from '../src/testing/index.js';
 
@@ -282,7 +282,7 @@ describe('conformance', () => {
       server.messaging.setMessageStatus(id, move.status, move.failure === undefined ? {} : { failure: move.failure as MessageFailureCode });
     }
     for (const [id, move] of Object.entries(c.after_setup?.run_status ?? {})) {
-      server.automationState.setRunStatus(id, move.status, move.error === undefined ? {} : { error: move.error });
+      server.automationState.setRunStatus(id, move.status, move.error === undefined ? {} : { error: move.error as AutomationRunError });
     }
     for (const event of c.after_setup?.events ?? []) server.eventLog.add(event);
     const before = server.requests.length;

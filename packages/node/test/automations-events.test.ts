@@ -134,6 +134,7 @@ describe.each(subjects)('automations ($name)', (s) => {
 
   it('run refusals: 404, 403 capability_disabled, 422 not active, 400 body; none starts a run', async () => {
     await expect(s.client().automations.run('a0000000-0000-4000-8000-0000000000ff', runBody)).rejects.toBeInstanceOf(NotFoundError);
+    // Any automation that is not active, a draft included, is automation_paused.
     for (const id of [PAUSED, DRAFT]) {
       const err = await caught<ValidationError>(s.client().automations.run(id, runBody));
       expect(err).toBeInstanceOf(ValidationError);
@@ -175,7 +176,7 @@ describe.each(subjects)('automations ($name)', (s) => {
     const run = await s.client().automations.run(ACTIVE, runBody, { idempotencyKey: 'run_7' });
     s.automations().setRunStatus(run.id, 'running');
     expect(s.events().events).toEqual([]);
-    s.automations().setRunStatus(run.id, 'failed', { error: { code: 'step_failed', message: 'A step failed.' } });
+    s.automations().setRunStatus(run.id, 'failed', { error: { code: 'engine_error', message: 'A step failed.' } });
     const [event] = s.events().events;
     expect(event).toEqual({
       id: 'evt_fake_000001',
@@ -188,7 +189,7 @@ describe.each(subjects)('automations ($name)', (s) => {
         id: run.id,
         automation_id: ACTIVE,
         status: 'failed',
-        error: { code: 'step_failed', message: 'A step failed.' },
+        error: { code: 'engine_error', message: 'A step failed.' },
         finished_at: NOW.toISOString(),
         event_name: 'call.dispositioned',
       },

@@ -301,9 +301,9 @@ with the fake:
 
 | `FAKE_AUTOMATIONS` | id | |
 |---|---|---|
-| "Payment follow-up", active | `a0000000-0000-4000-8000-000000000001` | expects `call.dispositioned`, with a sample payload |
+| "Payment follow-up", active | `a0000000-0000-4000-8000-000000000001` | expects `call.dispositioned`; `sample_payload` `{ variables: { customer_name }, data: { disposition } }` |
 | "Old flow", paused | `a0000000-0000-4000-8000-000000000002` | a run is 422 `automation_paused` |
-| "Draft flow", draft | `a0000000-0000-4000-8000-000000000003` | the same |
+| "Draft flow", draft | `a0000000-0000-4000-8000-000000000003` | the same (any automation not active) |
 
 - A run is checked in this order: the scope `automations.trigger`, the body (400 with
   `details.fields`: `event_name` letters, digits and `. _ : -`, 1 to 128; `variables` at most 50,

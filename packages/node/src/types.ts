@@ -1,33 +1,12 @@
 import type { components, operations } from './generated/v1.js';
-import type { AutomationRun, AutomationsReadScope } from './hand-types.js';
-
-// Phase 3 (automations, runs, events): hand-written until the spec has them; see hand-types.ts.
-export type {
-  Automation,
-  AutomationRun,
-  AutomationRunError,
-  AutomationRunFinishedEvent,
-  AutomationRunStatus,
-  AutomationStatus,
-  AutomationsReadScope,
-  EventType,
-  ListAutomationsParams,
-  ListEventsParams,
-  MagickVoiceEvent,
-  MessageEvent,
-  MessageEventData,
-  MessageEventType,
-  RunAutomationParams,
-  UnknownEvent,
-} from './hand-types.js';
 
 type Schemas = components['schemas'];
 type Query<Op extends keyof operations> = NonNullable<operations[Op]['parameters']['query']>;
 
-/** A permission scope an integration key holds (`automations.read` hand-added until the spec has it). */
-export type Scope = Schemas['Scope'] | AutomationsReadScope;
 /** GET /integrations/v1/me: who this integration key is. */
-export type Me = Omit<Schemas['Me'], 'scopes'> & { scopes: Scope[] };
+export type Me = Schemas['Me'];
+/** A permission scope an integration key holds. */
+export type Scope = Schemas['Scope'];
 /** The closed list of error codes the v1 API sends. */
 export type ErrorCode = Schemas['ErrorCode'];
 /** The v1 error envelope. */
@@ -70,6 +49,56 @@ export type ListConnectionsParams = Query<'listConnections'>;
 export type ListTemplatesParams = Query<'listTemplates'>;
 /** Filters of `messages.list` (plus `cursor`, `limit`). */
 export type ListMessagesParams = Query<'listMessages'>;
+
+/** One of the key account's automations that start on the generic `external.event` trigger. */
+export type Automation = Schemas['Automation'];
+/** `active` (can be run), `paused` or `draft` (a run is 422 `automation_paused`). */
+export type AutomationStatus = Automation['status'];
+/** One run of an automation. */
+export type AutomationRun = Schemas['AutomationRun'];
+/** `queued` -> `running` -> `succeeded`, `failed` or `cancelled` (the last three are final). */
+export type AutomationRunStatus = AutomationRun['status'];
+/** Why a run failed or was cancelled. Branch on `code`, never on `message`. */
+export type AutomationRunError = NonNullable<AutomationRun['error']>;
+export type AutomationRunErrorCode = AutomationRunError['code'];
+type RunAutomationRequest = Schemas['RunAutomationRequest'];
+/** The body of `automations.run`: `event_name`, and optionally `variables` and `data` (default `{}`). */
+export type RunAutomationParams = Omit<RunAutomationRequest, 'variables' | 'data'> &
+  Partial<Pick<RunAutomationRequest, 'variables' | 'data'>>;
+/** Paging of `automations.list` (`cursor`, `limit`). */
+export type ListAutomationsParams = Query<'listAutomations'>;
+/** Paging of `events.list`: `after` (a `next_cursor` from an earlier page) and `limit` (default 100). */
+export type ListEventsParams = Query<'listEvents'>;
+
+/** Every event type the spec lists. A newer API may send others (`UnknownEvent`). */
+export type EventType = Schemas['EventType'];
+/** `message.sent`, `message.delivered`, `message.read`, `message.failed`. */
+export type MessageEventType = Extract<EventType, `message.${string}`>;
+type EventEnvelope = Omit<Schemas['Event'], 'type' | 'version' | 'data'>;
+/** The message a `message.*` event carries: the v1 `Message`, plus `message_id` (= `id`). */
+export type MessageEventData = Message & { message_id?: string; [field: string]: unknown };
+/** `message.sent`, `message.delivered`, `message.read` or `message.failed`. */
+export type MessageEvent = EventEnvelope & { type: MessageEventType; version: 1; data: MessageEventData };
+/** `automation_run.finished`: a run reached a final status. */
+export type AutomationRunFinishedEvent = EventEnvelope & {
+  type: 'automation_run.finished';
+  version: 1;
+  data: Pick<AutomationRun, 'id' | 'automation_id' | 'error'> & {
+    status: Extract<AutomationRunStatus, 'succeeded' | 'failed' | 'cancelled'>;
+    finished_at: string;
+    /** The `event_name` the run was started with. */
+    event_name: string;
+    [field: string]: unknown;
+  };
+};
+/** An event of a type or version this SDK does not know (a newer API's): accept it, ignore it. */
+export type UnknownEvent = EventEnvelope & { type: string; version: number; data: unknown };
+/**
+ * Every event, as `webhooks.verify` returns it and `events.list` pages it. Narrow with
+ * `isMessageEvent` / `isAutomationRunFinishedEvent` (a plain `event.type` check cannot rule out
+ * `UnknownEvent`, whose `type` is any string).
+ */
+export type MagickVoiceEvent = MessageEvent | AutomationRunFinishedEvent | UnknownEvent;
 
 /** `details.reason` of a 422 `validation_failed` from `messages.send` (the spec's enum). */
 export type SendMessageValidationReason = Schemas['SendMessageValidationReason'];

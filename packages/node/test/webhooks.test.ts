@@ -194,6 +194,11 @@ describe('webhooks.verify', () => {
       'x-magick-timestamp': TS,
       'x-magick-signature': `t=${TS},v1=${SIG}`,
       'x-magick-delivery-id': 'dlv_9',
+      'user-agent': 'MagickVoice-Webhooks/1.0',
+    });
+    expect(signedDelivery(JSON.parse(BODY), FAKE_WEBHOOK_SECRET).headers).toMatchObject({
+      'x-magick-delivery-id': 'evt_1',
+      'x-magick-event': 'message.delivered',
     });
     expect(webhooks.verify(d.rawBody, d.headers, FAKE_WEBHOOK_SECRET, { now: NOW }).id).toBe('evt_1');
   });

@@ -12,15 +12,12 @@ receiving MagickVoice's signed deliveries at its webhook URL.
 | The event feed | `mv.events.list({ after, limit })` | `events.read` |
 | Check a signed delivery | `webhooks.verify(rawBody, headers, secret)` | none (no API call) |
 
-> The routes are not in the published spec file yet, so their types are hand-written in this
-> release (`packages/node/src/hand-types.ts`), following the agreed contract. They become
-> generated types when the spec is synced; the names stay.
-
 ## Automations
 
 Only automations that start on the generic **external event** trigger are listed: each one is
-`{ id, name, status, event_names?, sample_payload?, updated_at }`, `status` `active`, `paused` or
-`draft`. `event_names` and `sample_payload` say what the automation expects, when its author said.
+`{ id, name, status, event_names, sample_payload, updated_at }`, `status` `active`, `paused` or
+`draft`. `event_names` lists the event names it listens for (null: any); `sample_payload` is an
+example run body without its event name, `{ variables?, data? }`, when its author set one.
 
 ```ts
 for await (const a of mv.automations.list()) console.log(a.id, a.name, a.status);
@@ -43,9 +40,10 @@ names `[A-Za-z0-9_]` up to 64, values up to 2000 characters), `data` any JSON ob
 a retried call never starts a second run: the same key and body answer the original run, the same
 key with another body is `ConflictError` `idempotency_key_reused`. Pass your own key whenever the
 call itself may be repeated (a job retry, a restart). Refusals: `NotFoundError` (no such
-automation), `PermissionDeniedError` `capability_disabled` (automations switched off for the
+automation, or one on another trigger), `PermissionDeniedError` `capability_disabled` (automations switched off for the
 account) or `permission_denied` (the scope), `ValidationError` 422 `validation_failed` with
-`details.reason` `automation_paused`, `ValidationError` 400 for a body that is not
+`details.reason` `automation_paused` (any automation that is not `active`, a draft included),
+`ValidationError` 400 for a body that is not
 `{ event_name, variables?, data? }` as above.
 
 A run goes `queued` -> `running` -> `succeeded`, `failed` or `cancelled`; a failed or cancelled
@@ -94,8 +92,9 @@ for await (const page of (await mv.events.list({ ...(cursor ? { after: cursor } 
 }
 ```
 
-A page is 100 events unless you pass `limit`. A cursor older than what the API still keeps is
-refused (400 `invalid_request`): list again without `after`.
+A page is 100 events unless you pass `limit`. Events are kept for at least 30 days. A cursor
+older than what the API still keeps is refused (400 `invalid_request`): list again without
+`after`.
 
 ## Signed deliveries: `webhooks.verify`
 
@@ -106,7 +105,11 @@ signing secret (`whsec_...`, shown once when it is made):
 X-Magick-Timestamp: 1767312000
 X-Magick-Signature: t=1767312000,v1=<hex HMAC-SHA256(secret, "1767312000.<raw body>")>
 X-Magick-Delivery-Id: <the event's id>
+X-Magick-Event: <the event's type>
+User-Agent: MagickVoice-Webhooks/1.0
 ```
+
+The HMAC key is the whole secret string, `whsec_` included, as UTF-8 bytes.
 
 Verify it with the body **exactly as received**, before parsing it:
 

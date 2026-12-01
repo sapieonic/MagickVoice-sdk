@@ -11,6 +11,8 @@ export interface SignWebhookOptions {
   timestamp?: number | Date;
   /** `X-Magick-Delivery-Id`. Default the event's `id` (`signedDelivery`), else a fresh UUID. */
   deliveryId?: string;
+  /** `X-Magick-Event`. Default the event's `type` (`signedDelivery`), else none. */
+  eventType?: string;
   /** Extra `v1=` signatures to append (e.g. one by an older secret, during a rotation). */
   extraSecrets?: string[];
 }
@@ -23,6 +25,8 @@ export interface SignedDelivery {
     'x-magick-timestamp': string;
     'x-magick-signature': string;
     'x-magick-delivery-id': string;
+    'x-magick-event'?: string;
+    'user-agent': 'MagickVoice-Webhooks/1.0';
   };
 }
 
@@ -32,7 +36,9 @@ function hmacHex(secret: string, timestamp: string, rawBody: string): string {
 
 /**
  * Signs `rawBody` as MagickVoice signs a delivery: `X-Magick-Timestamp: <ts>`,
- * `X-Magick-Signature: t=<ts>,v1=<HMAC-SHA256(secret, "<ts>.<rawBody>") hex>`, `X-Magick-Delivery-Id`.
+ * `X-Magick-Signature: t=<ts>,v1=<HMAC-SHA256(secret, "<ts>.<rawBody>") hex>` (the secret's UTF-8
+ * bytes as the key), `X-Magick-Delivery-Id`, `X-Magick-Event` (when known) and
+ * `User-Agent: MagickVoice-Webhooks/1.0`.
  */
 export function signWebhook(rawBody: string, secret: string, options: SignWebhookOptions = {}): SignedDelivery {
   const at = options.timestamp ?? new Date();
@@ -45,15 +51,18 @@ export function signWebhook(rawBody: string, secret: string, options: SignWebhoo
       'x-magick-timestamp': ts,
       'x-magick-signature': [`t=${ts}`, ...signatures].join(','),
       'x-magick-delivery-id': options.deliveryId ?? randomUUID(),
+      ...(options.eventType === undefined ? {} : { 'x-magick-event': options.eventType }),
+      'user-agent': 'MagickVoice-Webhooks/1.0',
     },
   };
 }
 
 /** `signWebhook(JSON.stringify(event), secret, options)`: an event (e.g. from `eventLog.events`) as a delivery. */
 export function signedDelivery(event: unknown, secret: string, options: SignWebhookOptions = {}): SignedDelivery {
-  const id = typeof event === 'object' && event !== null ? (event as { id?: unknown }).id : undefined;
+  const { id, type } = typeof event === 'object' && event !== null ? (event as { id?: unknown; type?: unknown }) : {};
   return signWebhook(JSON.stringify(event), secret, {
     ...(typeof id === 'string' ? { deliveryId: id } : {}),
+    ...(typeof type === 'string' ? { eventType: type } : {}),
     ...options,
   });
 }

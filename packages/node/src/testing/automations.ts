@@ -1,12 +1,17 @@
-import type { Automation, AutomationRun, AutomationRunError, AutomationRunStatus, ListResponse } from '@magickvoice/sdk';
+import type {
+  Automation,
+  AutomationRun,
+  AutomationRunError,
+  AutomationRunErrorCode,
+  AutomationRunStatus,
+  ListResponse,
+} from '@magickvoice/sdk';
 import { FakeEventLog } from './events.js';
 import { deepFreeze } from './messaging.js';
 import type { FakeOutcome, FakeRefusal } from './messaging.js';
 import { decode, encode, invalidFields, isObject, parseLimit, queryProblems, refuse } from './shared.js';
 
-// The automations, their runs and the event feed behind both fakes. Phase 3: the API's contract
-// for these routes is the agreed one (hand-written types, see src/hand-types.ts) until the spec
-// describes them.
+// The automations and their runs behind both fakes, as the spec's automation routes describe them.
 
 /**
  * The automations the fake starts with (and returns to on `reset()`). Deeply frozen.
@@ -21,7 +26,7 @@ export const FAKE_AUTOMATIONS: readonly Automation[] = deepFreeze([
     name: 'Payment follow-up',
     status: 'active',
     event_names: ['call.dispositioned'],
-    sample_payload: { customer_name: 'Asha', disposition: 'interested' },
+    sample_payload: { variables: { customer_name: 'Asha' }, data: { disposition: 'interested' } },
     updated_at: '2026-01-01T00:00:01.000Z',
   },
   {
@@ -46,7 +51,7 @@ export const FAKE_AUTOMATIONS: readonly Automation[] = deepFreeze([
 export const AUTOMATION_PAUSED_REASON = 'automation_paused';
 
 /** Fixed copy for each run error code (as the API's). */
-const RUN_ERROR_MESSAGES: Record<string, string> = {
+const RUN_ERROR_MESSAGES: Record<AutomationRunErrorCode, string> = {
   conditions_not_met: "The automation's conditions did not match this run, so it did nothing.",
   event_not_accepted: 'The automation does not listen for this event name, so it did nothing.',
   automation_paused: 'The automation was paused before this run finished.',
@@ -72,7 +77,7 @@ export interface FakeAutomationsOptions {
 /** Options of `setRunStatus`. */
 export interface RunStatusChange {
   /** For `failed` (default `engine_error`) or `cancelled` (default `cancelled`); a code alone takes the API's copy. */
-  error?: AutomationRunError | string;
+  error?: AutomationRunError | AutomationRunErrorCode;
   /** When it happened. Default: the fake's clock. */
   at?: Date | string;
 }
@@ -234,8 +239,10 @@ export class FakeAutomations {
       const at = change.at === undefined ? this.#now().toISOString() : new Date(change.at).toISOString();
       run.finished_at = at;
       const error = change.error ?? (status === 'failed' ? 'engine_error' : status === 'cancelled' ? 'cancelled' : undefined);
-      run.error =
-        error === undefined ? null : typeof error === 'string' ? { code: error, message: RUN_ERROR_MESSAGES[error] ?? `Simulated ${error}.` } : error;
+      if (error !== undefined && !Object.hasOwn(RUN_ERROR_MESSAGES, typeof error === 'string' ? error : error.code)) {
+        throw new RangeError(`Unknown run error code ${String(typeof error === 'string' ? error : error.code)}.`);
+      }
+      run.error = error === undefined ? null : typeof error === 'string' ? { code: error, message: RUN_ERROR_MESSAGES[error] } : error;
       this.events.record(
         'automation_run.finished',
         {

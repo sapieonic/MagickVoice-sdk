@@ -60,7 +60,7 @@
       "path": "/integrations/v1/automations",
       "query": {
         "limit": "2",
-        "cursor": "eyJ2IjoxLCJrIjpbIjIwMjYtMDEtMDFUMDA6MDA6MDIuMDAwWiIsImEwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiJdfQ"
+        "cursor": "eyJ2IjoxLCJrIjpbIjIwMjYtMDEtMDFUMDA6MDA6MDIuMDAwMDAwWiIsImEwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMiJdfQ"
       }
     }
   ],

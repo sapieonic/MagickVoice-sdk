@@ -66,6 +66,31 @@ export function decodeKeysetCursor(cursor: string): [string, string] | null {
   return typeof at === 'string' && typeof id === 'string' ? [at, id] : null;
 }
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const MICROS_TIMESTAMP = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}\.\d{6}Z$/;
+
+/**
+ * An ISO timestamp as Master writes it into the automations cursor: UTC with microseconds
+ * (`2026-01-01T00:00:01.000000Z`). Master's `updated_at` in a body has milliseconds; its cursor
+ * has the database's microseconds, which the fake does not keep, so they are `000`.
+ */
+export function microsTimestamp(iso: string): string {
+  if (MICROS_TIMESTAMP.test(iso)) return iso;
+  const at = new Date(iso);
+  return Number.isNaN(at.getTime()) ? iso : at.toISOString().replace(/Z$/, '000Z');
+}
+
+/**
+ * Master's automations cursor reader: two parts, a microsecond UTC timestamp that parses and a
+ * UUID, or `null` (a 400 `invalid_request` naming `cursor`).
+ */
+export function decodeAutomationsCursor(cursor: string): [string, string] | null {
+  const key = decodeKeysetCursor(cursor);
+  if (key === null) return null;
+  const [at, id] = key;
+  return MICROS_TIMESTAMP.test(at) && !Number.isNaN(Date.parse(at)) && UUID.test(id) ? key : null;
+}
+
 /**
  * One page of `items`, newest first by (`sortKey`, `id`), after the keyset `after`: the rows
  * served, whether more follow, and the cursor after the last one when they do.

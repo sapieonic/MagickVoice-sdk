@@ -100,6 +100,25 @@ describe.each(subjects)('automations ($name)', (s) => {
     await expect(s.client().automations.get('nope')).rejects.toBeInstanceOf(NotFoundError);
   });
 
+  it("list cursors are Master's: a microsecond UTC timestamp and a UUID, anything else 400 invalid_request", async () => {
+    const page = await s.client().automations.list({ limit: 1 });
+    const decoded = JSON.parse(Buffer.from(page.nextCursor!, 'base64url').toString('utf8')) as unknown;
+    expect(decoded).toEqual({ v: 1, k: ['2026-01-01T00:00:03.000000Z', ANY_EVENT] });
+    const next = await s.client().automations.list({ cursor: page.nextCursor!, limit: 1 });
+    expect(next.data.map((a) => a.id)).toEqual([PAUSED]);
+    const cursor = (k: unknown[]) => Buffer.from(JSON.stringify({ v: 1, k }), 'utf8').toString('base64url');
+    for (const bad of [
+      cursor(['2026-01-01T00:00:03.000Z', ANY_EVENT]), // milliseconds
+      cursor(['2026-01-01 00:00:03.000000Z', ANY_EVENT]), // not ISO
+      cursor(['2026-13-45T00:00:03.000000Z', ANY_EVENT]), // does not parse
+      cursor(['2026-01-01T00:00:03.000000Z', 'not-a-uuid']),
+      cursor(['x', 'y']),
+    ]) {
+      const err = await caught<ValidationError>(s.client().automations.list({ cursor: bad }));
+      expect([err.status, err.code, err.details]).toEqual([400, 'invalid_request', { fields: ['cursor'] }]);
+    }
+  });
+
   it('run: 202 queued, the same key and body replay the run, another body is idempotency_key_reused', async () => {
     const run = await s.client().automations.run(ACTIVE, runBody, { idempotencyKey: 'run_42' });
     expect(run).toEqual({

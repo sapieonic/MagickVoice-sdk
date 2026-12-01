@@ -9,7 +9,7 @@ import type {
 import { FakeEventLog } from './events.js';
 import { deepFreeze } from './messaging.js';
 import type { FakeOutcome, FakeRefusal } from './messaging.js';
-import { decodeKeysetCursor, invalidFields, isObject, keysetPage, parseLimit, queryProblems, refuse, uuidFor } from './shared.js';
+import { decodeAutomationsCursor, invalidFields, isObject, keysetPage, microsTimestamp, parseLimit, queryProblems, refuse, uuidFor } from './shared.js';
 
 // The automations and their runs behind both fakes, as the spec's automation routes describe them.
 
@@ -308,12 +308,13 @@ export class FakeAutomations {
     const limit = parseLimit(query.limit)!;
     let after: [string, string] | null = null;
     if (query.cursor !== undefined) {
-      after = decodeKeysetCursor(query.cursor);
+      after = decodeAutomationsCursor(query.cursor);
       if (after === null) {
         return invalidFields(['cursor'], 'cursor is not valid; pass back a next_cursor exactly as it was returned');
       }
     }
-    const page = keysetPage(this.#automations, (a) => a.updated_at, after, limit);
+    // Keyed like Master's cursor (`cursor_updated_at`: microseconds), so a cursor round-trips.
+    const page = keysetPage(this.#automations, (a) => microsTimestamp(a.updated_at), after, limit);
     return {
       ok: true,
       value: { data: structuredClone(page.served), next_cursor: page.nextCursor, has_more: page.hasMore },

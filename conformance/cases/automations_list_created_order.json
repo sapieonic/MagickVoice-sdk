@@ -1,0 +1,89 @@
+{
+  "name": "automations_list_created_order",
+  "description": "automations.list orders by creation, not by updated_at: an automation added at the fake's clock but last updated long before the fixtures comes first, and the cursor carries the creation time.",
+  "request": {
+    "method": "list_automations",
+    "params": {
+      "limit": 2
+    }
+  },
+  "after_setup": {
+    "automations": [
+      {
+        "name": "Edited long ago",
+        "updated_at": "2025-06-01T00:00:00.000Z"
+      }
+    ]
+  },
+  "server": [],
+  "expect": {
+    "result": [
+      {
+        "id": "a0000000-0000-4000-8000-000001000001",
+        "name": "Edited long ago",
+        "status": "active",
+        "event_names": null,
+        "sample_payload": null,
+        "updated_at": "2025-06-01T00:00:00.000Z"
+      },
+      {
+        "id": "a0000000-0000-4000-8000-000000000003",
+        "name": "Any event",
+        "status": "active",
+        "event_names": null,
+        "sample_payload": null,
+        "updated_at": "2026-01-01T00:00:03.000Z"
+      },
+      {
+        "id": "a0000000-0000-4000-8000-000000000002",
+        "name": "Old flow",
+        "status": "paused",
+        "event_names": null,
+        "sample_payload": null,
+        "updated_at": "2026-01-01T00:00:02.000Z"
+      },
+      {
+        "id": "a0000000-0000-4000-8000-000000000001",
+        "name": "Payment follow-up",
+        "status": "active",
+        "event_names": [
+          "call.dispositioned"
+        ],
+        "sample_payload": {
+          "variables": {
+            "customer_name": "Asha"
+          },
+          "data": {
+            "disposition": "interested"
+          }
+        },
+        "updated_at": "2026-01-01T00:00:01.000Z"
+      }
+    ],
+    "request_id": "req_fake_000001"
+  },
+  "expect_attempts": 2,
+  "expect_request_lines": [
+    {
+      "method": "GET",
+      "path": "/integrations/v1/automations",
+      "query": {
+        "limit": "2"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/integrations/v1/automations",
+      "query": {
+        "limit": "2",
+        "cursor": "eyJ2IjoxLCJrIjpbIjIwMjYtMDEtMDFUMDA6MDA6MDMuMDAwMDAwWiIsImEwMDAwMDAwLTAwMDAtNDAwMC04MDAwLTAwMDAwMDAwMDAwMyJdfQ"
+      }
+    }
+  ],
+  "expect_requests": {
+    "absent": [
+      "idempotency-key"
+    ],
+    "authorized": true
+  }
+}

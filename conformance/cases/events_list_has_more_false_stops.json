@@ -1,0 +1,32 @@
+{
+  "name": "events_list_has_more_false_stops",
+  "description": "A page with has_more: false ends the walk even though it carries a next_cursor (the place to resume from later).",
+  "request": {
+    "method": "list_events"
+  },
+  "server": [
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_e"
+      },
+      "body": {
+        "data": [
+          {
+            "id": "evt_x"
+          }
+        ],
+        "next_cursor": "c1",
+        "has_more": false
+      }
+    }
+  ],
+  "expect": {
+    "result": [
+      {
+        "id": "evt_x"
+      }
+    ]
+  },
+  "expect_attempts": 1
+}

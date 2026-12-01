@@ -73,10 +73,14 @@ A code the SDK does not know maps by status: a plain `APIError` with the code as
 retryable iff status ≥ 500 or 429.
 
 Hierarchy: `MagickVoiceError` ← `APIError` ← the HTTP classes above; `MagickVoiceError` ←
-`APIConnectionError` ← `APITimeoutError`.
+`APIConnectionError` ← `APITimeoutError`; `MagickVoiceError` ← `WebhookSignatureError`.
+
+`WebhookSignatureError` is thrown by `webhooks.verify` (no API call: `status` null, never
+retryable), with one of `missing_headers`, `malformed`, `expired`, `mismatch`, `invalid_payload`
+(`WEBHOOK_SIGNATURE_ERROR_CODES`; see [automations and events](automations-and-events.md)).
 
 A 2xx the SDK cannot use (an empty body, a 204, a body that is not JSON or not the documented
-shape, a list page without a `data` array, a cursor the server already gave) is an `APIError`
+shape, a list page without a `data` array, `has_more: true` without a `next_cursor`, a cursor the server already gave) is an `APIError`
 with code `unexpected_response`, not retried. So is a redirect: the SDK never follows one, so
 the key never travels to another URL.
 

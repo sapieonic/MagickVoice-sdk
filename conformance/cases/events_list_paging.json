@@ -1,0 +1,89 @@
+{
+  "name": "events_list_paging",
+  "description": "events.list pages oldest first, passing next_cursor back as after (not cursor).",
+  "request": {
+    "method": "list_events",
+    "params": {
+      "limit": 2
+    }
+  },
+  "after_setup": {
+    "events": [
+      {
+        "type": "call.custom",
+        "data": {
+          "i": 1
+        }
+      },
+      {
+        "type": "call.custom",
+        "data": {
+          "i": 2
+        }
+      },
+      {
+        "type": "call.custom",
+        "data": {
+          "i": 3
+        }
+      }
+    ]
+  },
+  "server": [],
+  "expect": {
+    "result": [
+      {
+        "id": "evt_fake_000001",
+        "type": "call.custom",
+        "version": 1,
+        "occurred_at": "2026-01-02T00:00:00.000Z",
+        "account_id": "acc_fake_0001",
+        "idempotency_key": null,
+        "data": {
+          "i": 1
+        }
+      },
+      {
+        "id": "evt_fake_000002",
+        "type": "call.custom",
+        "version": 1,
+        "occurred_at": "2026-01-02T00:00:00.000Z",
+        "account_id": "acc_fake_0001",
+        "idempotency_key": null,
+        "data": {
+          "i": 2
+        }
+      },
+      {
+        "id": "evt_fake_000003",
+        "type": "call.custom",
+        "version": 1,
+        "occurred_at": "2026-01-02T00:00:00.000Z",
+        "account_id": "acc_fake_0001",
+        "idempotency_key": null,
+        "data": {
+          "i": 3
+        }
+      }
+    ],
+    "request_id": "req_fake_000001"
+  },
+  "expect_attempts": 2,
+  "expect_request_lines": [
+    {
+      "method": "GET",
+      "path": "/integrations/v1/events",
+      "query": {
+        "limit": "2"
+      }
+    },
+    {
+      "method": "GET",
+      "path": "/integrations/v1/events",
+      "query": {
+        "limit": "2",
+        "after": "eyJ2IjoxLCJzIjoyfQ"
+      }
+    }
+  ]
+}

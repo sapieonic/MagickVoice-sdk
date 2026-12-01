@@ -1,0 +1,25 @@
+{
+  "name": "events_list_after_unknown",
+  "description": "An after the fake cannot read: 400 invalid_request naming after.",
+  "request": {
+    "method": "list_events",
+    "params": {
+      "after": "zzz"
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "invalid_request",
+      "status": 400,
+      "retryable": false,
+      "details": {
+        "fields": [
+          "after"
+        ]
+      }
+    }
+  },
+  "expect_attempts": 1
+}

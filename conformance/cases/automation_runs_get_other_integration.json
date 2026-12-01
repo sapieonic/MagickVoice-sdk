@@ -1,0 +1,30 @@
+{
+  "name": "automation_runs_get_other_integration",
+  "description": "automationRuns.get of a run another integration started: 404 not_found (runs are scoped to the integration that started them).",
+  "request": {
+    "method": "get_automation_run",
+    "id": "b0000000-0000-4000-8000-000000000001"
+  },
+  "setup": [
+    {
+      "method": "run_automation",
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "body": {
+        "event_name": "call.dispositioned"
+      }
+    }
+  ],
+  "after_setup": {
+    "integration_id": "int_other"
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "NotFoundError",
+      "code": "not_found",
+      "status": 404,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 1
+}

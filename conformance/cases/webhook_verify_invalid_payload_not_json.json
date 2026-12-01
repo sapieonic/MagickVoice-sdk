@@ -1,0 +1,27 @@
+{
+  "name": "webhook_verify_invalid_payload_not_json",
+  "description": "Signed, but not JSON: invalid_payload.",
+  "request": {
+    "method": "verify_webhook",
+    "webhook": {
+      "raw_body": "not json",
+      "headers": {
+        "x-magick-timestamp": "1767312000",
+        "x-magick-signature": "t=1767312000,v1=1b34ef8f7cf60a7ba73ce3d5298e2f6224dac29abbbe32084b7e5f85aa92cc38",
+        "x-magick-delivery-id": "dlv_1"
+      },
+      "secret": "whsec_00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "now": "2026-01-02T00:00:00.000Z"
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "WebhookSignatureError",
+      "code": "invalid_payload",
+      "status": null,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 0
+}

@@ -1,0 +1,18 @@
+{
+  "name": "automation_runs_get_not_found",
+  "description": "automationRuns.get of an unknown id: 404 not_found.",
+  "request": {
+    "method": "get_automation_run",
+    "id": "b0000000-0000-4000-8000-0000000000ff"
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "NotFoundError",
+      "code": "not_found",
+      "status": 404,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 1
+}

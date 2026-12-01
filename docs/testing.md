@@ -2,6 +2,19 @@
 
 `@magickvoice/sdk/testing` ships two fakes. Neither needs network access or a real key.
 
+## Breaking changes for tests
+
+- `FakeMethod` `'messages.retrieve'` is now `'messages.get'` (the client method was renamed), and
+  the new methods are `'automations.list'`, `'automations.get'`, `'automations.run'`,
+  `'automationRuns.get'` and `'events.list'`. `fake.calls` records the new names.
+- `failNext(..., { method })` throws a `RangeError` for a method the fake does not have (an old
+  `'messages.retrieve'` included), instead of queueing an error no call would ever take.
+- `FAKE_IDENTITY.scopes` grew: `messaging.send`, `messaging.read`, `automations.read`,
+  `automations.trigger`, `events.read`. A test that compares it, or `me()`, whole must expect the
+  new scopes; give the fake an identity with fewer to test a 403.
+- `MagickVoiceClient` gained `automations`, `automationRuns`, `events` and `webhooks`. A
+  hand-written stand-in that implements the interface must add them (or use `FakeMagickVoice`).
+
 ## In-memory: `FakeMagickVoice`
 
 Same public methods as `MagickVoice` (both implement `MagickVoiceClient`), so type your code
@@ -29,7 +42,7 @@ expect(fake.calls).toEqual([{ method: 'me', options: undefined }]);
   it is stored and replayed under that key like any answer, unless it is a 402, 409, 429, 5xx
   or connection error, which release the key.
 - `calls` (`{ method, options, id?, params?, body?, idempotencyKey? }`; a list records one call
-  per page), `setIdentity(me)`, `reset()`.
+  per page, a later page's `params` carrying its cursor as `cursor`, or `after` for `events.list`), `setIdentity(me)`, `reset()`.
 - `new FakeMagickVoice({ apiKey })` checks the key with the real rules. Idempotency keys are
   per API key (this one, else `FAKE_API_KEY`), in the same store type the fake server uses.
 
@@ -44,7 +57,7 @@ const fake = new FakeMagickVoice({ now: () => new Date('2026-02-01T10:00:00Z') }
 const sent = await sendReminder(fake, reminder);          // your code, typed MagickVoiceClient
 expect(fake.messaging.messages).toHaveLength(1);
 fake.messaging.setMessageStatus(sent.id, 'delivered');
-await expect(fake.messages.retrieve(sent.id)).resolves.toMatchObject({ status: 'delivered' });
+await expect(fake.messages.get(sent.id)).resolves.toMatchObject({ status: 'delivered' });
 
 fake.failNext('validation_failed', { method: 'messages.send', details: { reason: 'rejected_by_provider' } });
 fake.messaging.setCredits(0);                              // the send after that is 402
@@ -162,7 +175,8 @@ Scripting:
   templates (`addTemplate`, `updateTemplate`, `removeTemplate`); `addMessage(partial)` seeds a
   message as if sent earlier. Each returns a copy; an unknown id throws.
 - `setMessageStatus(id, status, { failure?, at? })` moves a message as the provider's callbacks
-  would: `queued` -> `sent` -> `delivered` -> `read` (skipped steps get their timestamps), or
+  would: `queued` -> `sent` -> `delivered` -> `read` (a step may be skipped; only the new status's
+  timestamp is set, a skipped step's stays null, as at the API), or
   `failed` from `queued` or `sent` with `failure` (a code such as `'outside_service_window'`,
   or `{ code, message }`; default `unknown`). Status only moves forward; any other move throws.
 - `setCredits(n | null)`; each accepted send uses one.
@@ -285,6 +299,81 @@ is one that cannot leave the machine.
 
 It has the same controls (`enqueue`, `enqueueError`, `requests`, `reset`, ...) plus `dispose()`
 to cancel delayed answers.
+
+## Automations, runs and events
+
+Both fakes also serve the automation routes and the event feed (see
+[automations and events](automations-and-events.md)): `GET /automations` (newest first
+by creation, `has_more`: an automation edited while you page keeps its place; one the fake starts
+with was created at its `updated_at`, one added at the clock's time), `GET /automations/{id}`, `POST /automations/{id}/runs` (202),
+`GET /automation-runs/{id}`, `GET /events?after=&limit=`. `FAKE_IDENTITY` holds every scope
+(`messaging.send`, `messaging.read`, `automations.read`, `automations.trigger`, `events.read`);
+give the fake an identity without one to test the 403.
+
+State, on `fake.automationState` / `server.automationState` (a `FakeAutomations`) and
+`fake.eventLog` / `server.eventLog` (a `FakeEventLog`, shared with `messaging`); both are reset
+with the fake. A `FakeMessaging` or `FakeAutomations` built on its own keeps a log of its own,
+which its `reset()` empties; one given a log (`{ events }`) leaves that log to its owner. Added
+automations and runs each count from 1 after a reset:
+
+| `FAKE_AUTOMATIONS` | id | |
+|---|---|---|
+| "Payment follow-up", active | `a0000000-0000-4000-8000-000000000001` | expects `call.dispositioned`; `sample_payload` `{ variables: { customer_name }, data: { disposition } }` |
+| "Old flow", paused | `a0000000-0000-4000-8000-000000000002` | a run is 422 `automation_paused` |
+| "Any event", active | `a0000000-0000-4000-8000-000000000003` | no `event_names`: any event name starts it |
+
+An automation added or updated with an empty `event_names` is served with `null` (any name), as
+the API serves it.
+
+No fixture is `draft`: the API reserves that status and serves none today. `addAutomation({ status:
+'draft' })` adds one, and a run of it is 422 `automation_paused`, like any automation not active.
+
+- A run is checked in this order: the scope `automations.trigger`, the body (400 with
+  `details.fields`: `event_name` letters, digits and `. _ : -`, 1 to 128; `variables` at most 50,
+  names `[A-Za-z0-9_]{1,64}`, values text up to 2000; `data` an object of at most 16 KiB; no
+  other field), the `Idempotency-Key` rules, the automation (404), the
+  `automations` capability (403 `capability_disabled`, only an explicit `false`), `active` (422
+  `validation_failed`, `details.reason` `automation_paused`). Accepted, it is `queued`, except
+  when the automation's `event_names` is a non-empty list without the run's `event_name`: then,
+  as at the API, it is 202 with the run already `cancelled` (`error.code` `event_not_accepted`)
+  and its `automation_run.finished` recorded. The same key and body again answer it
+  (`idempotentReplayed`), after the 24 h window too. The fake does not evaluate an automation's
+  conditions, so it never answers `conditions_not_met` on its own; to test that path, move a run
+  there with `setRunStatus(id, 'cancelled', { error: 'conditions_not_met' })`.
+- A run belongs to the integration that started it (`identity.integration.id`, recorded on the
+  run): `automationRuns.get` from another integration is 404, as at the API.
+- The reads (`automations.list`, `automations.get`, `automationRuns.get`) are 403
+  `capability_disabled` too when the identity's `automations` capability is `false`.
+- `automationState.addAutomation(partial)`, `updateAutomation(id, patch)`,
+  `removeAutomation(id)`; `runs`, `getRun(id)`, `lastRun()`.
+- `automationState.setRunStatus(id, status, { error?, at? })`: `queued` -> `running` ->
+  `succeeded`, `failed` (default error `engine_error`) or `cancelled` (default `cancelled`);
+  `error` is `{ code, message }` or a code alone (the API's copy). A final status sets
+  `finished_at` and records `automation_run.finished` (data `id`, `automation_id`, `status`,
+  `error`, `finished_at`, `event_name`) carrying the run's `Idempotency-Key`.
+- A message sent through a fake **with an `Idempotency-Key`** records `message.<status>` on each
+  `setMessageStatus` (data: the message as it then is, plus `message_id`; `idempotency_key`:
+  the send's key). A
+  message seeded with `addMessage` records none (only messages an integration sent produce
+  events).
+- `eventLog.events`, `lastEvent()`, `add(partial)` (any event: another type, another version, a
+  bad shape), `expire(before?)` (drops events, as retention does; a cursor from before them is
+  still served: what is left after it; a blank `limit` is unset, as on the lists), `accountId` (default `acc_fake_0001`; `setIdentity` with an identity, on either fake, moves it to
+  that identity's account; a per-key function on the server leaves it). Event ids are
+  `evt_fake_000001`, ... from the reset.
+
+Signing deliveries for a receiver's tests (written apart from `webhooks.verify`, so a fault in
+either shows against the other):
+
+```ts
+import { FAKE_WEBHOOK_SECRET, signedDelivery, signWebhook } from '@magickvoice/sdk/testing';
+
+fake.messaging.setMessageStatus(sent.id, 'delivered');
+const delivery = signedDelivery(fake.eventLog.lastEvent(), FAKE_WEBHOOK_SECRET);
+await request(app).post('/webhooks/magickvoice').set(delivery.headers).send(delivery.rawBody);
+
+signWebhook(rawBody, secret, { timestamp: new Date(), deliveryId, extraSecrets: [oldSecret] });
+```
 
 ## ESM and CommonJS together
 

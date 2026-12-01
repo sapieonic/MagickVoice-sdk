@@ -1,0 +1,49 @@
+{
+  "name": "events_list_after",
+  "description": "events.list with after answers only the later events.",
+  "request": {
+    "method": "list_events",
+    "params": {
+      "after": "eyJ2IjoxLCJzIjoyfQ"
+    }
+  },
+  "after_setup": {
+    "events": [
+      {
+        "type": "call.custom",
+        "data": {
+          "i": 1
+        }
+      },
+      {
+        "type": "call.custom",
+        "data": {
+          "i": 2
+        }
+      },
+      {
+        "type": "call.custom",
+        "data": {
+          "i": 3
+        }
+      }
+    ]
+  },
+  "server": [],
+  "expect": {
+    "result": [
+      {
+        "id": "evt_fake_000003",
+        "type": "call.custom",
+        "version": 1,
+        "occurred_at": "2026-01-02T00:00:00.000Z",
+        "account_id": "acc_fake_0001",
+        "idempotency_key": null,
+        "data": {
+          "i": 3
+        }
+      }
+    ]
+  },
+  "expect_attempts": 1
+}

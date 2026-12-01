@@ -1,0 +1,25 @@
+{
+  "name": "automations_list_capability_disabled",
+  "description": "With the automations capability off, automations.list is 403 capability_disabled too.",
+  "request": {
+    "method": "list_automations"
+  },
+  "fake_state": {
+    "capabilities": {
+      "automations": false
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "PermissionDeniedError",
+      "code": "capability_disabled",
+      "status": 403,
+      "retryable": false,
+      "details": {
+        "capability": "automations"
+      }
+    }
+  },
+  "expect_attempts": 1
+}

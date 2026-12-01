@@ -1,0 +1,22 @@
+{
+  "name": "automations_run_id_dot",
+  "description": "automations.run refuses the id \".\" before sending.",
+  "request": {
+    "method": "run_automation",
+    "id": ".",
+    "body": {
+      "event_name": "call.dispositioned",
+      "variables": {
+        "customer_name": "Asha"
+      },
+      "data": {
+        "call_id": "call_1"
+      }
+    }
+  },
+  "server": [],
+  "expect": {
+    "config_error": true
+  },
+  "expect_attempts": 0
+}

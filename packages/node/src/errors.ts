@@ -108,6 +108,39 @@ export class APITimeoutError extends APIConnectionError {
   }
 }
 
+/** Why `webhooks.verify` refused a delivery. Exact strings: match on them, never on the message. */
+export type WebhookSignatureErrorCode = 'missing_headers' | 'malformed' | 'expired' | 'mismatch' | 'invalid_payload';
+
+/** Every `WebhookSignatureErrorCode`, in the order `webhooks.verify` checks them. */
+export const WEBHOOK_SIGNATURE_ERROR_CODES: readonly WebhookSignatureErrorCode[] = Object.freeze([
+  'missing_headers',
+  'malformed',
+  'expired',
+  'mismatch',
+  'invalid_payload',
+]);
+
+const WEBHOOK_SIGNATURE_MESSAGES: Record<WebhookSignatureErrorCode, string> = {
+  missing_headers: 'The delivery has no X-Magick-Timestamp or X-Magick-Signature header (or one is empty, or more than one value).',
+  malformed: 'The delivery\'s X-Magick-Signature or X-Magick-Timestamp header is malformed.',
+  expired: 'The delivery\'s timestamp is outside the tolerance (too old, or too far in the future).',
+  mismatch: 'The delivery\'s signature does not match: wrong secret, or the body was changed.',
+  invalid_payload: 'The delivery is signed, but its body is not a MagickVoice event envelope.',
+};
+
+/**
+ * `webhooks.verify` refused a delivery: answer it with a 4xx and do not act on it. `code` says why
+ * (`missing_headers`, `malformed`, `expired`, `mismatch`, `invalid_payload`). Carries no part of
+ * the body, the headers or the secret. `status` is null (no API response is involved).
+ */
+export class WebhookSignatureError extends MagickVoiceError {
+  declare readonly code: WebhookSignatureErrorCode;
+
+  constructor(code: WebhookSignatureErrorCode) {
+    super({ message: WEBHOOK_SIGNATURE_MESSAGES[code], code, retryable: false });
+  }
+}
+
 /** A bad API key, option or argument, thrown before any request is sent. */
 export class MagickVoiceConfigError extends TypeError {
   constructor(message: string) {

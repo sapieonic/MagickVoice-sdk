@@ -1,0 +1,26 @@
+{
+  "name": "automations_list_permission_denied",
+  "description": "automations.list without the automations.read scope: 403 permission_denied naming the scope.",
+  "request": {
+    "method": "list_automations"
+  },
+  "fake_state": {
+    "scopes": [
+      "messaging.read",
+      "messaging.send"
+    ]
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "PermissionDeniedError",
+      "code": "permission_denied",
+      "status": 403,
+      "retryable": false,
+      "details": {
+        "required_scope": "automations.read"
+      }
+    }
+  },
+  "expect_attempts": 1
+}

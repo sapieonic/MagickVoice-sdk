@@ -1,0 +1,26 @@
+{
+  "name": "webhook_verify_missing_signature",
+  "description": "No X-Magick-Signature: missing_headers.",
+  "request": {
+    "method": "verify_webhook",
+    "webhook": {
+      "raw_body": "{\"id\":\"evt_fake_000001\",\"type\":\"message.delivered\",\"version\":1,\"occurred_at\":\"2026-01-02T00:00:00.000Z\",\"account_id\":\"acc_fake_0001\",\"idempotency_key\":\"run_abc\",\"data\":{\"id\":\"3e000000-0000-4000-8000-000000000001\",\"status\":\"delivered\",\"to\":\"+919876543210\"}}",
+      "headers": {
+        "x-magick-timestamp": "1767312000",
+        "x-magick-delivery-id": "dlv_1"
+      },
+      "secret": "whsec_00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "now": "2026-01-02T00:00:00.000Z"
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "WebhookSignatureError",
+      "code": "missing_headers",
+      "status": null,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 0
+}

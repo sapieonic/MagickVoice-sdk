@@ -4,7 +4,7 @@ Client libraries for the MagickVoice Integrations API (`/integrations/v1`).
 
 | Package | Path | Status |
 |---|---|---|
-| `@magickvoice/sdk` (Node.js 20+) | [`packages/node`](packages/node) | 0.2: `me()`, connections, templates, messages (WhatsApp), errors, retries, idempotency, auto-paging lists, test fakes |
+| `@magickvoice/sdk` (Node.js 20+) | [`packages/node`](packages/node) | `me()`, connections, templates, messages (WhatsApp), automations and their runs, the event feed, `webhooks.verify`, errors, retries, idempotency, auto-paging lists, test fakes. `messages.retrieve` was renamed to `messages.get` (breaking) |
 | Python | `packages/python` | later; will pass the same [conformance cases](conformance) |
 
 ```ts
@@ -18,17 +18,19 @@ const message = await mv.messages.send(
   { connection_id, to: '+919876543210', template: { name: 'welcome', language: 'en' } },
   { idempotencyKey: `welcome-${customer.id}` },
 );
-const latest = await mv.messages.retrieve(message.id);
+const latest = await mv.messages.get(message.id);
 ```
 
 ## Docs
 
 - [Quickstart](docs/quickstart.md)
 - [Messaging](docs/messaging.md): connections, templates, sending, status, 422 reasons
+- [Automations, events and signed deliveries](docs/automations-and-events.md): `automations`, `automationRuns`, `events`, `webhooks.verify`
 - [Errors](docs/errors.md): classes, codes, fields
 - [Retries and idempotency](docs/retries-and-idempotency.md)
 - [Testing with the fake](docs/testing.md): `FakeMagickVoice`, `startFakeServer()`, `createFakeHandler()`,
-  `FakeMessaging` (scriptable connections, templates, messages and their status)
+  `FakeMessaging` (scriptable connections, templates, messages and their status), `FakeAutomations`,
+  `FakeEventLog`, `signWebhook`
 
 ## Layout
 

@@ -1,0 +1,30 @@
+{
+  "name": "automations_run_event_not_accepted",
+  "description": "A run whose event_name the automation's non-empty event_names does not list: 202, recorded and ended at once, cancelled with error.code event_not_accepted.",
+  "request": {
+    "method": "run_automation",
+    "id": "a0000000-0000-4000-8000-000000000001",
+    "body": {
+      "event_name": "campaign.paused"
+    },
+    "options": {
+      "idempotency_key": "run_na"
+    }
+  },
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "b0000000-0000-4000-8000-000000000001",
+      "automation_id": "a0000000-0000-4000-8000-000000000001",
+      "status": "cancelled",
+      "error": {
+        "code": "event_not_accepted",
+        "message": "The automation does not listen for this event name, so it did nothing."
+      },
+      "created_at": "2026-01-02T00:00:00.000Z",
+      "finished_at": "2026-01-02T00:00:00.000Z"
+    },
+    "idempotent_replayed": false
+  },
+  "expect_attempts": 1
+}

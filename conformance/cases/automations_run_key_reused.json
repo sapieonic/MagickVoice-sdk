@@ -1,0 +1,48 @@
+{
+  "name": "automations_run_key_reused",
+  "description": "The same Idempotency-Key with another body: 409 idempotency_key_reused, not retried.",
+  "request": {
+    "method": "run_automation",
+    "id": "a0000000-0000-4000-8000-000000000001",
+    "body": {
+      "event_name": "campaign.paused",
+      "variables": {
+        "customer_name": "Asha"
+      },
+      "data": {
+        "call_id": "call_1"
+      }
+    },
+    "options": {
+      "idempotency_key": "run_42"
+    }
+  },
+  "setup": [
+    {
+      "method": "run_automation",
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "body": {
+        "event_name": "call.dispositioned",
+        "variables": {
+          "customer_name": "Asha"
+        },
+        "data": {
+          "call_id": "call_1"
+        }
+      },
+      "options": {
+        "idempotency_key": "run_42"
+      }
+    }
+  ],
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ConflictError",
+      "code": "idempotency_key_reused",
+      "status": 409,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 1
+}

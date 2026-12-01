@@ -1,9 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import { APIConnectionError, APITimeoutError, MagickVoiceConfigError, MagickVoiceError, errorFromResponse } from './errors.js';
-import { isListResponse, isObject, unexpectedBody, unexpectedResponse, withRequestId } from './internal.js';
+import { isObject, parseListResponse, unexpectedBody, unexpectedResponse, withRequestId } from './internal.js';
 import { Page, PagePromise, repeatedCursor } from './pagination.js';
-import { Connections, Messages, Templates } from './resources.js';
-import type { ConnectionsResource, MessagesResource, TemplatesResource } from './resources.js';
+import { AutomationRuns, Automations, Connections, Events, Messages, Templates } from './resources.js';
+import type {
+  AutomationRunsResource,
+  AutomationsResource,
+  ConnectionsResource,
+  EventsResource,
+  MessagesResource,
+  TemplatesResource,
+} from './resources.js';
+import { webhooks } from './webhooks.js';
+import type { WebhooksResource } from './webhooks.js';
 import { abortableSleep, parseRetryAfter, retryDelayMs } from './retry.js';
 import type { Me, RequestOptions, WithRequestId } from './types.js';
 import { VERSION } from './version.js';
@@ -38,9 +47,20 @@ export interface MagickVoiceClient {
   readonly connections: ConnectionsResource;
   readonly templates: TemplatesResource;
   readonly messages: MessagesResource;
+  readonly automations: AutomationsResource;
+  readonly automationRuns: AutomationRunsResource;
+  readonly events: EventsResource;
+  /** Verifies a signed delivery; needs no API key (also exported on its own as `webhooks`). */
+  readonly webhooks: WebhooksResource;
 }
 
 export type HttpMethod = 'GET' | 'POST' | 'PATCH' | 'PUT' | 'DELETE';
+
+/** How a list pages: the query parameter its cursor goes in. */
+export interface ListOptions {
+  /** Default `cursor`. */
+  cursorParam?: string;
+}
 
 export interface RawRequest {
   method: HttpMethod;
@@ -83,8 +103,16 @@ export class MagickVoice implements MagickVoiceClient {
   readonly connections: ConnectionsResource;
   /** The account's message templates: `list`, `get`. */
   readonly templates: TemplatesResource;
-  /** `send`, `retrieve`, `list`. */
+  /** `send`, `get`, `list`. */
   readonly messages: MessagesResource;
+  /** The account's `external.event` automations: `list`, `get`, `run`. */
+  readonly automations: AutomationsResource;
+  /** An automation run's status: `get`. */
+  readonly automationRuns: AutomationRunsResource;
+  /** The account's event feed: `list`. */
+  readonly events: EventsResource;
+  /** `verify` a signed delivery. */
+  readonly webhooks: WebhooksResource = webhooks;
   readonly #apiKey: string;
   readonly #fetch: typeof fetch;
   readonly #sleep: (ms: number, signal?: AbortSignal) => Promise<void>;
@@ -109,6 +137,9 @@ export class MagickVoice implements MagickVoiceClient {
     this.connections = new Connections(this);
     this.templates = new Templates(this);
     this.messages = new Messages(this);
+    this.automations = new Automations(this);
+    this.automationRuns = new AutomationRuns(this);
+    this.events = new Events(this);
   }
 
   /** Who this integration key is: integration, key, scopes, account, tenant and capabilities. */
@@ -165,16 +196,27 @@ export class MagickVoice implements MagickVoiceClient {
     }
   }
 
-  /** Low-level: one page of a v1 list as an auto-paging `PagePromise`. Not part of the stable API. */
-  _list<T>(path: string, query: RawRequest['query'] = {}, options: RequestOptions = {}): PagePromise<T> {
+  /**
+   * Low-level: one page of a v1 list as an auto-paging `PagePromise`; the next page's cursor goes
+   * in the query parameter `list.cursorParam` (default `cursor`; the events feed's is `after`).
+   * Not part of the stable API.
+   */
+  _list<T>(
+    path: string,
+    query: RawRequest['query'] = {},
+    options: RequestOptions = {},
+    list: ListOptions = {},
+  ): PagePromise<T> {
+    const cursorParam = list.cursorParam ?? 'cursor';
     const fetchPage = async (cursor: string | null): Promise<Page<T>> => {
       const res = await this._request<unknown>(
-        { method: 'GET', path, query: { ...query, ...(cursor === null ? {} : { cursor }) } },
+        { method: 'GET', path, query: { ...query, ...(cursor === null ? {} : { [cursorParam]: cursor }) } },
         options,
       );
-      if (!isListResponse<T>(res.data)) throw unexpectedBody(res, 'a list page ({ data: [], next_cursor })');
-      if (cursor !== null && res.data.next_cursor === cursor) throw repeatedCursor(cursor, res.requestId);
-      return new Page(res.data, fetchPage, res.requestId);
+      const body = parseListResponse<T>(res.data);
+      if (body === null) throw unexpectedBody(res, 'a list page ({ data: [], next_cursor })');
+      if (cursor !== null && body.has_more && body.next_cursor === cursor) throw repeatedCursor(cursor, res.requestId);
+      return new Page(body, fetchPage, res.requestId);
     };
     return new PagePromise(() => fetchPage(null));
   }

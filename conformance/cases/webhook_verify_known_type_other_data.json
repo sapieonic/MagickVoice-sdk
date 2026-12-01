@@ -1,0 +1,32 @@
+{
+  "name": "webhook_verify_known_type_other_data",
+  "description": "Signed, a known type at version 1 whose data does not name its message: returned as it is (narrowing is the guards' job), not refused.",
+  "request": {
+    "method": "verify_webhook",
+    "webhook": {
+      "raw_body": "{\"id\":\"evt_fake_000001\",\"type\":\"message.delivered\",\"version\":1,\"occurred_at\":\"2026-01-02T00:00:00.000Z\",\"account_id\":\"acc_fake_0001\",\"idempotency_key\":\"run_abc\",\"data\":{\"status\":\"delivered\"}}",
+      "headers": {
+        "x-magick-timestamp": "1767312000",
+        "x-magick-signature": "t=1767312000,v1=6e29efbeefde615e3bc9468a346328fa9f1fae6b1e6ac2473aa84e8455dacdc6",
+        "x-magick-delivery-id": "dlv_1"
+      },
+      "secret": "whsec_00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "now": "2026-01-02T00:00:00.000Z"
+    }
+  },
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "evt_fake_000001",
+      "type": "message.delivered",
+      "version": 1,
+      "occurred_at": "2026-01-02T00:00:00.000Z",
+      "account_id": "acc_fake_0001",
+      "idempotency_key": "run_abc",
+      "data": {
+        "status": "delivered"
+      }
+    }
+  },
+  "expect_attempts": 0
+}

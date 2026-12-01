@@ -108,18 +108,20 @@ describe('FakeMagickVoice messaging', () => {
     await expect(fake.messages.list()).resolves.toBeInstanceOf(Page);
   });
 
-  it('a test moves the status; retrieve and list see it', async () => {
+  it('a test moves the status; get and list see it', async () => {
     const fake = new FakeMagickVoice({ now: () => NOW });
     const { id } = await fake.messages.send(welcome);
     fake.messaging.setMessageStatus(id, 'delivered', { at: '2026-03-01T09:31:00Z' });
-    expect(await fake.messages.retrieve(id)).toMatchObject({
+    // A skipped step's timestamp stays null: Master sets only the one pushed.
+    expect(await fake.messages.get(id)).toMatchObject({
       status: 'delivered',
-      sent_at: '2026-03-01T09:31:00.000Z',
+      sent_at: null,
       delivered_at: '2026-03-01T09:31:00.000Z',
+      read_at: null,
       updated_at: '2026-03-01T09:31:00.000Z',
     });
     expect((await fake.messages.list({ status: 'delivered' })).data.map((m) => m.id)).toEqual([id]);
-    await expect(fake.messages.retrieve('nope')).rejects.toMatchObject({ code: 'not_found' });
+    await expect(fake.messages.get('nope')).rejects.toMatchObject({ code: 'not_found' });
   });
 
   it('reset forgets calls, keys and messages', async () => {
@@ -248,6 +250,13 @@ describe('FakeMagickVoice: the replay window and a send s 429', () => {
     expect(fake.messaging.credits).toBe(0);
   });
 
+  it('failNext refuses a method the fake does not have (the old messages.retrieve included)', () => {
+    const fake = new FakeMagickVoice();
+    expect(() => fake.failNext('not_found', { method: 'messages.retrieve' as never })).toThrow(RangeError);
+    expect(() => fake.failNext('not_found', { method: 'nope' as never })).toThrow(/unknown method "nope"/);
+    expect(() => fake.failNext('not_found', { method: 'automationRuns.get' })).not.toThrow();
+  });
+
   it('failNext rate_limited defaults retryAfter to 30 on a send only', async () => {
     const fake = new FakeMagickVoice()
       .failNext('rate_limited', { method: 'messages.send' })
@@ -363,7 +372,7 @@ describe('FakeMagickVoice reads need messaging.read', () => {
       () => fake.templates.list(),
       () => fake.templates.get(FAKE_TEMPLATES[0]!.id),
       () => fake.messages.list(),
-      () => fake.messages.retrieve('3e000000-0000-4000-8000-000000000001'),
+      () => fake.messages.get('3e000000-0000-4000-8000-000000000001'),
     ]) {
       await expect(call()).rejects.toMatchObject({ code: 'permission_denied', details: { required_scope: 'messaging.read' } });
     }
@@ -387,7 +396,7 @@ describe('both fakes take a queued error only after the scope and body checks', 
       () => client.templates.list(),
       () => client.templates.get(FAKE_TEMPLATES[0]!.id),
       () => client.messages.list(),
-      () => client.messages.retrieve('3e000000-0000-4000-8000-000000000001'),
+      () => client.messages.get('3e000000-0000-4000-8000-000000000001'),
     ]) {
       seen.push(await outcome(Promise.resolve(call())));
     }

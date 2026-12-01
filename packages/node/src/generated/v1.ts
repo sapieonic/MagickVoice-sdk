@@ -148,6 +148,106 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/integrations/v1/events": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List this integration's events, oldest first
+         * @description Events for this integration (the messages it sent, the automation runs it started), oldest first, the same envelopes the webhook deliveries carry. Pass next_cursor back as ?after= to read on; it is returned on the last page too, so keep it and poll from there. An event is listed once every write that began before it has finished, so a page never skips one that appears later. Events are kept for the platform retention window (at least 30 days). An after that cannot be read is 400. Scope: events.read.
+         */
+        get: operations["listEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/v1/automations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List the account's automations integrations can start
+         * @description The key's account's automations whose trigger is external.event, newest first by creation (an automation edited while you page keeps its place). Scope: automations.read.
+         */
+        get: operations["listAutomations"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/v1/automations/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get one automation
+         * @description One of the account's external.event automations. Another account's id, or another trigger's, is 404. Scope: automations.read.
+         */
+        get: operations["getAutomation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/v1/automations/{id}/runs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start a run of an automation
+         * @description Starts the automation with { event_name, variables, data } as its event. Needs an Idempotency-Key: a retry with the same key never starts a second run and answers the original run (Idempotent-Replayed: true). 202 means the run was recorded; follow it with GET /automation-runs/{id} or the automation_run.finished event. Checks, in order: the scope, 403; the body, 400; the Idempotency-Key; the automation, 404 when it is not the account's external.event automation; the automations capability, 403; a paused automation, 422 validation_failed (details.reason automation_paused). A run whose event_name the automation does not list, or whose conditions do not match, is recorded and ends cancelled (error.code event_not_accepted or conditions_not_met). Steps that send messages charge credits as they run. Scope: automations.trigger.
+         */
+        post: operations["runAutomation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/integrations/v1/automation-runs/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get one automation run
+         * @description A run this integration started. Another integration's run is 404. Scope: automations.read.
+         */
+        get: operations["getAutomationRun"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -156,7 +256,7 @@ export interface components {
          * @description A scope an integration key can hold.
          * @enum {string}
          */
-        Scope: "messaging.send" | "messaging.read" | "automations.trigger" | "events.read";
+        Scope: "messaging.send" | "messaging.read" | "automations.trigger" | "automations.read" | "events.read";
         /**
          * @description The closed list of v1 error codes. Core errors are never passed through. Retry with backoff on conflict (a request with the same Idempotency-Key is still in flight: retry later with the SAME key), rate_limited (after Retry-After), internal_error and service_unavailable; every other code, idempotency_key_reused included, is final.
          * @enum {string}
@@ -187,7 +287,7 @@ export interface components {
                 /** @description The first characters of the key, e.g. mvk_live_3fa9c1 */
                 prefix: string;
             };
-            scopes: ("messaging.send" | "messaging.read" | "automations.trigger" | "events.read")[];
+            scopes: ("messaging.send" | "messaging.read" | "automations.trigger" | "automations.read" | "events.read")[];
             account: {
                 id: string;
                 name: string;
@@ -333,6 +433,113 @@ export interface components {
             /** @description Opaque. Null on the last page. */
             next_cursor: string | null;
         };
+        /** @description One event. The body of a signed webhook delivery and an entry of GET /events. Webhook deliveries carry X-Magick-Timestamp (unix seconds), X-Magick-Signature (t=<timestamp>,v1=<hex HMAC-SHA256 of "<timestamp>.<raw body>" with the integration's webhook signing secret>) and X-Magick-Delivery-Id (the event id); verify the signature over the raw bytes and refuse a timestamp more than 300 seconds from now. */
+        Event: {
+            /** @description The event id: unique, the same on every delivery of this event. De-duplicate on it. */
+            id: string;
+            type: components["schemas"]["EventType"];
+            /**
+             * @description The envelope version.
+             * @enum {number}
+             */
+            version: 1;
+            /** @description ISO 8601, UTC. */
+            occurred_at: string;
+            /**
+             * Format: uuid
+             * @description The key's account.
+             */
+            account_id: string;
+            /** @description message.*: the Idempotency-Key the message was sent with (POST /messages). automation_run.finished: the Idempotency-Key the run was started with. Null for a message sent before events existed. */
+            idempotency_key: string | null;
+            /** @description message.*: the Message (as GET /messages/{id} returns it) plus message_id (= id). automation_run.finished: { id, automation_id, status (succeeded | failed | cancelled), error (code, message; null when succeeded), finished_at, event_name }. */
+            data: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description A page of events, oldest first. */
+        EventPage: {
+            data: components["schemas"]["Event"][];
+            /** @description Pass it back as ?after= to read on. Present on the last page too (the position after the last event served), so a client keeps it and polls from there; null only when nothing was served and no ?after= was given. */
+            next_cursor: string | null;
+            /** @description True when more events are already available after this page. */
+            has_more: boolean;
+        };
+        /** @description One of the account's automations that integrations can start (its trigger is external.event). */
+        Automation: {
+            /** Format: uuid */
+            id: string;
+            name: string;
+            /**
+             * @description active: runs can be started. paused: switched off; a start is refused (422 validation_failed, details.reason automation_paused). draft: RESERVED, never served today; treat it as not startable.
+             * @enum {string}
+             */
+            status: "active" | "paused" | "draft";
+            /** @description The event names the automation listens for; null: any name (an automation saved with an empty list is served as null). A run with another name is recorded and does nothing. */
+            event_names: string[] | null;
+            /** @description An example of a run's body without its event name ({ variables?, data? }), set by the automation's author. */
+            sample_payload: {
+                /** @description Example variables: the names the automation reads as variables.<name>. */
+                variables?: {
+                    [key: string]: string;
+                };
+                /** @description An example data object, read as event.data. */
+                data?: {
+                    [key: string]: unknown;
+                };
+            } | null;
+            /** @description ISO 8601, UTC. */
+            updated_at: string;
+        };
+        /** @description A page of automations. */
+        AutomationPage: {
+            data: components["schemas"]["Automation"][];
+            /** @description Opaque. Null on the last page. */
+            next_cursor: string | null;
+            /** @description True when next_cursor is not null. */
+            has_more: boolean;
+        };
+        /** @description One run of an automation, started by this integration. */
+        AutomationRun: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            automation_id: string;
+            /**
+             * @description queued → running → succeeded | failed | cancelled. succeeded: the automation ran to its end (a step inside may have failed and taken another route). failed: it could not continue. cancelled: it did nothing or was stopped (see error.code).
+             * @enum {string}
+             */
+            status: "queued" | "running" | "succeeded" | "failed" | "cancelled";
+            /** @description Set when status is failed or cancelled; otherwise null. */
+            error: {
+                /** @enum {string} */
+                code: "conditions_not_met" | "event_not_accepted" | "automation_paused" | "automation_deleted" | "cancelled" | "engine_error";
+                /** @description Human-readable. Do not branch on it; branch on code. */
+                message: string;
+            } | null;
+            /** @description ISO 8601, UTC. */
+            created_at: string;
+            /** @description ISO 8601, UTC; null until it happens. */
+            finished_at: string | null;
+        };
+        RunAutomationRequest: {
+            /** @description Your name for what happened, e.g. call.outcome: letters, digits and . _ : -, 1 to 128 characters. */
+            event_name: string;
+            /**
+             * @description Named text values the automation reads as variables.<name> (at most 50; names [A-Za-z0-9_], up to 64).
+             * @default {}
+             */
+            variables: {
+                [key: string]: string;
+            };
+            /**
+             * @description Any JSON object (at most 16 KiB) the automation reads as event.data.
+             * @default {}
+             */
+            data: {
+                [key: string]: unknown;
+            };
+        };
         /**
          * @description whatsapp: a WhatsApp Business number (approved templates). whatsapp_personal: a linked personal WhatsApp number (free text).
          * @enum {string}
@@ -432,6 +639,11 @@ export interface components {
             /** @description For missing_variables and unknown_variables: the variable KEYS, never their values. */
             variables?: string[];
         };
+        /**
+         * @description The event types v1 emits. New types may be added: a client ignores a type it does not know.
+         * @enum {string}
+         */
+        EventType: "message.sent" | "message.delivered" | "message.read" | "message.failed" | "automation_run.finished";
         /** @description The 422 envelope of POST /messages. */
         SendMessageValidationError: {
             error: {
@@ -749,6 +961,171 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Message"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    listEvents: {
+        parameters: {
+            query?: {
+                /** @description A next_cursor from an earlier page. Absent: from the oldest kept event. */
+                after?: string;
+                /** @description Page size, 1 to 100 (default 100). */
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of events. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["EventPage"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    listAutomations: {
+        parameters: {
+            query?: {
+                /** @description Opaque. Pass back a next_cursor exactly as it was returned. */
+                cursor?: components["parameters"]["Cursor"];
+                /** @description Page size. */
+                limit?: components["parameters"]["Limit"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description A page of automations. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationPage"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getAutomation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The resource id (a UUID; anything else is 404). */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The automation. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Automation"];
+                };
+            };
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    runAutomation: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Required on every POST. 1 to 255 printable ASCII characters, unique per intended operation. A retry with the same key and the same request replays the stored response (header Idempotent-Replayed: true) for 24 hours; the same key with a different request is 409 idempotency_key_reused (final); one still in flight is 409 conflict (retry later with the same key). Keys are scoped to the API key. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                /** @description The resource id (a UUID; anything else is 404). */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RunAutomationRequest"];
+            };
+        };
+        responses: {
+            /** @description The run was recorded. */
+            202: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    "Idempotent-Replayed": components["headers"]["IdempotentReplayed"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationRun"];
+                };
+            };
+            400: components["responses"]["Error"];
+            401: components["responses"]["Error"];
+            403: components["responses"]["Error"];
+            404: components["responses"]["Error"];
+            409: components["responses"]["Error"];
+            422: components["responses"]["Error"];
+            429: components["responses"]["RateLimited"];
+            500: components["responses"]["Error"];
+            503: components["responses"]["Error"];
+        };
+    };
+    getAutomationRun: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description The resource id (a UUID; anything else is 404). */
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description The run. */
+            200: {
+                headers: {
+                    "X-Request-Id": components["headers"]["XRequestId"];
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AutomationRun"];
                 };
             };
             401: components["responses"]["Error"];

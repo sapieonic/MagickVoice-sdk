@@ -1,0 +1,48 @@
+{
+  "name": "events_list_repeated_cursor",
+  "description": "A next_cursor equal to the after just sent while has_more is true ends the walk with unexpected_response instead of looping.",
+  "request": {
+    "method": "list_events"
+  },
+  "server": [
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_1"
+      },
+      "body": {
+        "data": [
+          {
+            "id": "e1"
+          }
+        ],
+        "next_cursor": "c1",
+        "has_more": true
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_2"
+      },
+      "body": {
+        "data": [
+          {
+            "id": "e2"
+          }
+        ],
+        "next_cursor": "c1",
+        "has_more": true
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "APIError",
+      "code": "unexpected_response",
+      "status": null,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 2
+}

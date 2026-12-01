@@ -88,6 +88,7 @@ components:
         - messaging.send
         - messaging.read
         - automations.trigger
+        - automations.read
         - events.read
       description: A scope an integration key can hold.
     ErrorCode:
@@ -163,6 +164,7 @@ components:
               - messaging.send
               - messaging.read
               - automations.trigger
+              - automations.read
               - events.read
             description: A scope an integration key can hold.
         account:
@@ -517,6 +519,209 @@ components:
         - data
         - next_cursor
       description: A page of messages.
+    Event:
+      type: object
+      properties:
+        id:
+          type: string
+          description: "The event id: unique, the same on every delivery of this event. De-duplicate on it."
+        type:
+          $ref: "#/components/schemas/EventType"
+        version:
+          type: number
+          enum:
+            - 1
+          description: The envelope version.
+        occurred_at:
+          type: string
+          description: ISO 8601, UTC.
+        account_id:
+          type: string
+          format: uuid
+          description: The key's account.
+        idempotency_key:
+          type:
+            - string
+            - "null"
+          description: "message.*: the Idempotency-Key the message was sent with (POST /messages). automation_run.finished: the Idempotency-Key the run was started with. Null for a message sent before events existed."
+        data:
+          type: object
+          additionalProperties: {}
+          description: "message.*: the Message (as GET /messages/{id} returns it) plus message_id (= id). automation_run.finished: { id, automation_id, status (succeeded | failed | cancelled), error (code, message; null when succeeded), finished_at, event_name }."
+      required:
+        - id
+        - type
+        - version
+        - occurred_at
+        - account_id
+        - idempotency_key
+        - data
+      description: One event. The body of a signed webhook delivery and an entry of GET /events. Webhook deliveries carry X-Magick-Timestamp (unix seconds), X-Magick-Signature (t=<timestamp>,v1=<hex HMAC-SHA256 of "<timestamp>.<raw body>" with the integration's webhook signing secret>) and X-Magick-Delivery-Id (the event id); verify the signature over the raw bytes and refuse a timestamp more than 300 seconds from now.
+    EventPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Event"
+        next_cursor:
+          type:
+            - string
+            - "null"
+          description: Pass it back as ?after= to read on. Present on the last page too (the position after the last event served), so a client keeps it and polls from there; null only when nothing was served and no ?after= was given.
+        has_more:
+          type: boolean
+          description: True when more events are already available after this page.
+      required:
+        - data
+        - next_cursor
+        - has_more
+      description: A page of events, oldest first.
+    Automation:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        name:
+          type: string
+        status:
+          type: string
+          enum:
+            - active
+            - paused
+            - draft
+          description: "active: runs can be started. paused: switched off; a start is refused (422 validation_failed, details.reason automation_paused). draft: RESERVED, never served today; treat it as not startable."
+        event_names:
+          type:
+            - array
+            - "null"
+          items:
+            type: string
+          description: "The event names the automation listens for; null: any name (an automation saved with an empty list is served as null). A run with another name is recorded and does nothing."
+        sample_payload:
+          type:
+            - object
+            - "null"
+          properties:
+            variables:
+              type: object
+              additionalProperties:
+                type: string
+              description: "Example variables: the names the automation reads as variables.<name>."
+            data:
+              type: object
+              additionalProperties: {}
+              description: An example data object, read as event.data.
+          description: An example of a run's body without its event name ({ variables?, data? }), set by the automation's author.
+        updated_at:
+          type: string
+          description: ISO 8601, UTC.
+      required:
+        - id
+        - name
+        - status
+        - event_names
+        - sample_payload
+        - updated_at
+      description: One of the account's automations that integrations can start (its trigger is external.event).
+    AutomationPage:
+      type: object
+      properties:
+        data:
+          type: array
+          items:
+            $ref: "#/components/schemas/Automation"
+        next_cursor:
+          type:
+            - string
+            - "null"
+          description: Opaque. Null on the last page.
+        has_more:
+          type: boolean
+          description: True when next_cursor is not null.
+      required:
+        - data
+        - next_cursor
+        - has_more
+      description: A page of automations.
+    AutomationRun:
+      type: object
+      properties:
+        id:
+          type: string
+          format: uuid
+        automation_id:
+          type: string
+          format: uuid
+        status:
+          type: string
+          enum:
+            - queued
+            - running
+            - succeeded
+            - failed
+            - cancelled
+          description: "queued → running → succeeded | failed | cancelled. succeeded: the automation ran to its end (a step inside may have failed and taken another route). failed: it could not continue. cancelled: it did nothing or was stopped (see error.code)."
+        error:
+          type:
+            - object
+            - "null"
+          properties:
+            code:
+              type: string
+              enum:
+                - conditions_not_met
+                - event_not_accepted
+                - automation_paused
+                - automation_deleted
+                - cancelled
+                - engine_error
+            message:
+              type: string
+              description: Human-readable. Do not branch on it; branch on code.
+          required:
+            - code
+            - message
+          description: Set when status is failed or cancelled; otherwise null.
+        created_at:
+          type: string
+          description: ISO 8601, UTC.
+        finished_at:
+          type:
+            - string
+            - "null"
+          description: ISO 8601, UTC; null until it happens.
+      required:
+        - id
+        - automation_id
+        - status
+        - error
+        - created_at
+        - finished_at
+      description: One run of an automation, started by this integration.
+    RunAutomationRequest:
+      type: object
+      properties:
+        event_name:
+          type: string
+          pattern: ^[A-Za-z0-9_.:-]{1,128}$
+          description: "Your name for what happened, e.g. call.outcome: letters, digits and . _ : -, 1 to 128 characters."
+        variables:
+          type: object
+          additionalProperties:
+            type: string
+            maxLength: 2000
+          default: {}
+          description: Named text values the automation reads as variables.<name> (at most 50; names [A-Za-z0-9_], up to 64).
+        data:
+          type: object
+          additionalProperties: {}
+          default: {}
+          description: Any JSON object (at most 16 KiB) the automation reads as event.data.
+      required:
+        - event_name
+      additionalProperties: false
     Channel:
       type: string
       enum:
@@ -762,6 +967,15 @@ components:
       required:
         - reason
       description: details of a 422 validation_failed from POST /messages.
+    EventType:
+      type: string
+      enum:
+        - message.sent
+        - message.delivered
+        - message.read
+        - message.failed
+        - automation_run.finished
+      description: "The event types v1 emits. New types may be added: a client ignores a type it does not know."
     SendMessageValidationError:
       type: object
       properties:
@@ -1124,6 +1338,212 @@ paths:
             application/json:
               schema:
                 $ref: "#/components/schemas/Message"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /integrations/v1/events:
+    get:
+      operationId: listEvents
+      summary: List this integration's events, oldest first
+      description: "Events for this integration (the messages it sent, the automation runs it started), oldest first, the same envelopes the webhook deliveries carry. Pass next_cursor back as ?after= to read on; it is returned on the last page too, so keep it and poll from there. An event is listed once every write that began before it has finished, so a page never skips one that appears later. Events are kept for the platform retention window (at least 30 days). An after that cannot be read is 400. Scope: events.read."
+      security:
+        - integrationKey: []
+      parameters:
+        - schema:
+            type: string
+            minLength: 1
+            maxLength: 1024
+            description: "A next_cursor from an earlier page. Absent: from the oldest kept event."
+          required: false
+          description: "A next_cursor from an earlier page. Absent: from the oldest kept event."
+          name: after
+          in: query
+        - schema:
+            type: integer
+            minimum: 1
+            maximum: 100
+            description: Page size, 1 to 100 (default 100).
+          required: false
+          description: Page size, 1 to 100 (default 100).
+          name: limit
+          in: query
+      responses:
+        "200":
+          description: A page of events.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/EventPage"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /integrations/v1/automations:
+    get:
+      operationId: listAutomations
+      summary: List the account's automations integrations can start
+      description: "The key's account's automations whose trigger is external.event, newest first by creation (an automation edited while you page keeps its place). Scope: automations.read."
+      security:
+        - integrationKey: []
+      parameters:
+        - $ref: "#/components/parameters/Cursor"
+        - $ref: "#/components/parameters/Limit"
+      responses:
+        "200":
+          description: A page of automations.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationPage"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /integrations/v1/automations/{id}:
+    get:
+      operationId: getAutomation
+      summary: Get one automation
+      description: "One of the account's external.event automations. Another account's id, or another trigger's, is 404. Scope: automations.read."
+      security:
+        - integrationKey: []
+      parameters:
+        - schema:
+            type: string
+            description: The resource id (a UUID; anything else is 404).
+          required: true
+          description: The resource id (a UUID; anything else is 404).
+          name: id
+          in: path
+      responses:
+        "200":
+          description: The automation.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Automation"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /integrations/v1/automations/{id}/runs:
+    post:
+      operationId: runAutomation
+      summary: Start a run of an automation
+      description: "Starts the automation with { event_name, variables, data } as its event. Needs an Idempotency-Key: a retry with the same key never starts a second run and answers the original run (Idempotent-Replayed: true). 202 means the run was recorded; follow it with GET /automation-runs/{id} or the automation_run.finished event. Checks, in order: the scope, 403; the body, 400; the Idempotency-Key; the automation, 404 when it is not the account's external.event automation; the automations capability, 403; a paused automation, 422 validation_failed (details.reason automation_paused). A run whose event_name the automation does not list, or whose conditions do not match, is recorded and ends cancelled (error.code event_not_accepted or conditions_not_met). Steps that send messages charge credits as they run. Scope: automations.trigger."
+      security:
+        - integrationKey: []
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+        - schema:
+            type: string
+            description: The resource id (a UUID; anything else is 404).
+          required: true
+          description: The resource id (a UUID; anything else is 404).
+          name: id
+          in: path
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/RunAutomationRequest"
+      responses:
+        "202":
+          description: The run was recorded.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+            Idempotent-Replayed:
+              $ref: "#/components/headers/IdempotentReplayed"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationRun"
+        "400":
+          $ref: "#/components/responses/Error"
+        "401":
+          $ref: "#/components/responses/Error"
+        "403":
+          $ref: "#/components/responses/Error"
+        "404":
+          $ref: "#/components/responses/Error"
+        "409":
+          $ref: "#/components/responses/Error"
+        "422":
+          $ref: "#/components/responses/Error"
+        "429":
+          $ref: "#/components/responses/RateLimited"
+        "500":
+          $ref: "#/components/responses/Error"
+        "503":
+          $ref: "#/components/responses/Error"
+  /integrations/v1/automation-runs/{id}:
+    get:
+      operationId: getAutomationRun
+      summary: Get one automation run
+      description: "A run this integration started. Another integration's run is 404. Scope: automations.read."
+      security:
+        - integrationKey: []
+      parameters:
+        - schema:
+            type: string
+            description: The resource id (a UUID; anything else is 404).
+          required: true
+          description: The resource id (a UUID; anything else is 404).
+          name: id
+          in: path
+      responses:
+        "200":
+          description: The run.
+          headers:
+            X-Request-Id:
+              $ref: "#/components/headers/XRequestId"
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/AutomationRun"
         "401":
           $ref: "#/components/responses/Error"
         "403":

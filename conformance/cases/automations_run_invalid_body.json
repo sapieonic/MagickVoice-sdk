@@ -1,0 +1,32 @@
+{
+  "name": "automations_run_invalid_body",
+  "description": "A run body that fails the schema: 400 invalid_request with details.fields, checked before the Idempotency-Key.",
+  "request": {
+    "method": "run_automation",
+    "id": "a0000000-0000-4000-8000-000000000001",
+    "body": {
+      "event_name": "",
+      "variables": {
+        "n": 1
+      },
+      "extra": true
+    }
+  },
+  "server": [],
+  "expect": {
+    "error": {
+      "class": "ValidationError",
+      "code": "invalid_request",
+      "status": 400,
+      "retryable": false,
+      "details": {
+        "fields": [
+          "event_name",
+          "variables.n",
+          "(body)"
+        ]
+      }
+    }
+  },
+  "expect_attempts": 1
+}

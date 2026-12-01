@@ -1,0 +1,13 @@
+{
+  "name": "messages_get_id_dot_dot",
+  "description": "A message get refuses the id \"..\" before sending (GET /integrations/v1/ instead of the message).",
+  "request": {
+    "method": "get_message",
+    "id": ".."
+  },
+  "server": [],
+  "expect": {
+    "config_error": true
+  },
+  "expect_attempts": 0
+}

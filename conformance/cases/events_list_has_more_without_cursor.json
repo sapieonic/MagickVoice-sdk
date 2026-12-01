@@ -1,0 +1,29 @@
+{
+  "name": "events_list_has_more_without_cursor",
+  "description": "has_more: true without a next_cursor is a body the SDK cannot use: unexpected_response, not retried.",
+  "request": {
+    "method": "list_events"
+  },
+  "server": [
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_e"
+      },
+      "body": {
+        "data": [],
+        "next_cursor": null,
+        "has_more": true
+      }
+    }
+  ],
+  "expect": {
+    "error": {
+      "class": "APIError",
+      "code": "unexpected_response",
+      "status": 200,
+      "retryable": false
+    }
+  },
+  "expect_attempts": 1
+}

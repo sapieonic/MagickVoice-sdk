@@ -1,0 +1,27 @@
+{
+  "name": "automations_run_any_event_name",
+  "description": "An active automation with no event_names (null) starts for any event name: 202, the run queued.",
+  "request": {
+    "method": "run_automation",
+    "id": "a0000000-0000-4000-8000-000000000003",
+    "body": {
+      "event_name": "anything.at:all"
+    },
+    "options": {
+      "idempotency_key": "run_any"
+    }
+  },
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "b0000000-0000-4000-8000-000000000001",
+      "automation_id": "a0000000-0000-4000-8000-000000000003",
+      "status": "queued",
+      "error": null,
+      "created_at": "2026-01-02T00:00:00.000Z",
+      "finished_at": null
+    },
+    "idempotent_replayed": false
+  },
+  "expect_attempts": 1
+}

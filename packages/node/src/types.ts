@@ -50,6 +50,57 @@ export type ListTemplatesParams = Query<'listTemplates'>;
 /** Filters of `messages.list` (plus `cursor`, `limit`). */
 export type ListMessagesParams = Query<'listMessages'>;
 
+/** One of the key account's automations that start on the generic `external.event` trigger. */
+export type Automation = Schemas['Automation'];
+/** `active` (can be run), `paused` or `draft` (a run is 422 `automation_paused`). */
+export type AutomationStatus = Automation['status'];
+/** One run of an automation. */
+export type AutomationRun = Schemas['AutomationRun'];
+/** `queued` -> `running` -> `succeeded`, `failed` or `cancelled` (the last three are final). */
+export type AutomationRunStatus = AutomationRun['status'];
+/** Why a run failed or was cancelled. Branch on `code`, never on `message`. */
+export type AutomationRunError = NonNullable<AutomationRun['error']>;
+export type AutomationRunErrorCode = AutomationRunError['code'];
+type RunAutomationRequest = Schemas['RunAutomationRequest'];
+/** The body of `automations.run`: `event_name`, and optionally `variables` and `data` (default `{}`). */
+export type RunAutomationParams = Omit<RunAutomationRequest, 'variables' | 'data'> &
+  Partial<Pick<RunAutomationRequest, 'variables' | 'data'>>;
+/** Paging of `automations.list` (`cursor`, `limit`). */
+export type ListAutomationsParams = Query<'listAutomations'>;
+/** Paging of `events.list`: `after` (a `next_cursor` from an earlier page) and `limit` (default 100). */
+export type ListEventsParams = Query<'listEvents'>;
+
+/** Every event type the spec lists. A newer API may send others (`UnknownEvent`). */
+export type EventType = Schemas['EventType'];
+/** `message.sent`, `message.delivered`, `message.read`, `message.failed`. */
+export type MessageEventType = Extract<EventType, `message.${string}`>;
+type EventEnvelope = Omit<Schemas['Event'], 'type' | 'version' | 'data'>;
+/** The message a `message.*` event carries: the v1 `Message`, plus `message_id` (= `id`). */
+export type MessageEventData = Message & { message_id?: string; [field: string]: unknown };
+/** `message.sent`, `message.delivered`, `message.read` or `message.failed`. */
+export type MessageEvent = EventEnvelope & { type: MessageEventType; version: 1; data: MessageEventData };
+/** `automation_run.finished`: a run reached a final status. */
+export type AutomationRunFinishedEvent = EventEnvelope & {
+  type: 'automation_run.finished';
+  version: 1;
+  /** `error` is always present: null on `succeeded`, as on the run itself. */
+  data: Pick<AutomationRun, 'id' | 'automation_id' | 'error'> & {
+    status: Extract<AutomationRunStatus, 'succeeded' | 'failed' | 'cancelled'>;
+    finished_at: string;
+    /** The `event_name` the run was started with. */
+    event_name: string;
+    [field: string]: unknown;
+  };
+};
+/** An event of a type or version this SDK does not know (a newer API's): accept it, ignore it. */
+export type UnknownEvent = EventEnvelope & { type: string; version: number; data: Record<string, unknown> };
+/**
+ * Every event, as `webhooks.verify` returns it and `events.list` pages it. Narrow with
+ * `isMessageEvent` / `isAutomationRunFinishedEvent` (a plain `event.type` check cannot rule out
+ * `UnknownEvent`, whose `type` is any string).
+ */
+export type MagickVoiceEvent = MessageEvent | AutomationRunFinishedEvent | UnknownEvent;
+
 /** `details.reason` of a 422 `validation_failed` from `messages.send` (the spec's enum). */
 export type SendMessageValidationReason = Schemas['SendMessageValidationReason'];
 /** `details` of a 422 `validation_failed` from `messages.send`: `reason`, and `field` / `variables` when they apply. */
@@ -79,11 +130,22 @@ export type _EveryReasonListed = AssertNever<MissingReason>;
 /** Codes the SDK itself produces; the API never sends these. */
 export type ClientErrorCode = 'connection_error' | 'timeout' | 'unexpected_response';
 
-/** Every v1 list returns this shape; `next_cursor` is null on the last page. */
+/**
+ * Every v1 list returns this shape. `next_cursor` is null on the last page of a list; a list with
+ * `has_more` (automations, events) says with it whether another page follows, and the events
+ * feed keeps a `next_cursor` on its last page too: the place to resume from later.
+ */
 export interface ListResponse<T> {
   data: T[];
   next_cursor: string | null;
+  has_more?: boolean;
 }
+
+/** What an automation run's start resolves to: the run, plus the replay flag and the key sent. */
+export type StartedAutomationRun = WithRequestId<AutomationRun> & {
+  readonly idempotentReplayed: boolean;
+  readonly idempotencyKey: string;
+};
 
 /** A response body with the request id of the response that carried it (non-enumerable). */
 export type WithRequestId<T> = T & { readonly requestId: string | null };

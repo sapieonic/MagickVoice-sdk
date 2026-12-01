@@ -97,10 +97,16 @@ describe('connections', () => {
     await expect(mv.connections.get('a/b?c')).rejects.toBeInstanceOf(NotFoundError);
     expect(server.requests[0]!.path).toBe('/integrations/v1/connections/a%2Fb%3Fc');
     await expect(mv.connections.get('')).rejects.toBeInstanceOf(MagickVoiceConfigError);
-    await expect(mv.messages.retrieve(undefined as unknown as string)).rejects.toBeInstanceOf(MagickVoiceConfigError);
+    await expect(mv.messages.get(undefined as unknown as string)).rejects.toBeInstanceOf(MagickVoiceConfigError);
     // A list's params are checked when it is made (it sends nothing until awaited).
     expect(() => mv.connections.list('x' as never)).toThrow(MagickVoiceConfigError);
     expect(server.requests).toHaveLength(1);
+  });
+
+  it('messages.retrieve was renamed to messages.get (breaking): the old name is gone', async () => {
+    expect('retrieve' in mv.messages).toBe(false);
+    expect((mv.messages as unknown as Record<string, unknown>).retrieve).toBeUndefined();
+    expect(typeof mv.messages.get).toBe('function');
   });
 
   it('every get refuses "." and ".." before sending (the URL parser would collapse them onto another route)', async () => {
@@ -108,7 +114,7 @@ describe('connections', () => {
       for (const get of [
         () => mv.connections.get(id),
         () => mv.templates.get(id),
-        () => mv.messages.retrieve(id),
+        () => mv.messages.get(id),
       ]) {
         const err = await caught<MagickVoiceConfigError>(get());
         expect(err).toBeInstanceOf(MagickVoiceConfigError);
@@ -431,14 +437,14 @@ describe('messages.send', () => {
 });
 
 describe('messages: status and lists', () => {
-  it('retrieve follows the status the test moves: queued, sent, delivered, read', async () => {
+  it('get follows the status the test moves: queued, sent, delivered, read', async () => {
     const { id } = await mv.messages.send(reminder);
-    expect((await mv.messages.retrieve(id)).status).toBe('queued');
+    expect((await mv.messages.get(id)).status).toBe('queued');
     server.messaging.setMessageStatus(id, 'sent', { at: '2026-02-01T10:00:05.000Z' });
-    expect(await mv.messages.retrieve(id)).toMatchObject({ status: 'sent', sent_at: '2026-02-01T10:00:05.000Z' });
+    expect(await mv.messages.get(id)).toMatchObject({ status: 'sent', sent_at: '2026-02-01T10:00:05.000Z' });
     server.messaging.setMessageStatus(id, 'delivered');
     server.messaging.setMessageStatus(id, 'read');
-    const read = await mv.messages.retrieve(id);
+    const read = await mv.messages.get(id);
     expect(read).toMatchObject({ status: 'read', delivered_at: NOW.toISOString(), read_at: NOW.toISOString(), failure: null });
     expect(() => server.messaging.setMessageStatus(id, 'failed')).toThrow(RangeError);
     expect(() => server.messaging.setMessageStatus(id, 'sent')).toThrow(RangeError);
@@ -447,11 +453,11 @@ describe('messages: status and lists', () => {
   it('or failed, with a reason', async () => {
     const { id } = await mv.messages.send(reminder);
     server.messaging.setMessageStatus(id, 'failed', { failure: 'outside_service_window' });
-    const failed = await mv.messages.retrieve(id);
+    const failed = await mv.messages.get(id);
     expect(failed).toMatchObject({ status: 'failed', failed_at: NOW.toISOString(), sent_at: null });
     expect(failed.failure).toEqual({ code: 'outside_service_window', message: 'Simulated failure: outside_service_window.' });
     expect(() => server.messaging.setMessageStatus(id, 'delivered')).toThrow(RangeError);
-    await expect(mv.messages.retrieve('3e000000-0000-4000-8000-00000000ffff')).rejects.toBeInstanceOf(NotFoundError);
+    await expect(mv.messages.get('3e000000-0000-4000-8000-00000000ffff')).rejects.toBeInstanceOf(NotFoundError);
   });
 
   it('list pages and filters by connection, status and recipient', async () => {

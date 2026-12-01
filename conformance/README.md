@@ -28,13 +28,14 @@ behaviour change in one SDK lands with a case here, and every SDK passes it befo
 
 | Field | Meaning |
 |---|---|
-| `request.method` | `me`: the public `me()` method (GET `/integrations/v1/me`). `post_test_echo`: a POST to the fake's test-only route `/integrations/v1/_test/echo` through the SDK's low-level request call, with `request.body` (default `{}`). `list_connections`, `list_templates`, `list_messages`: the public list method with `request.params`, walked to the last page with the SDK's auto-pager. `get_connection`, `get_template`, `retrieve_message`: the public method with `request.id`. `send_message`: the public send with `request.body`. |
+| `request.method` | `me`: the public `me()` method (GET `/integrations/v1/me`). `post_test_echo`: a POST to the fake's test-only route `/integrations/v1/_test/echo` through the SDK's low-level request call, with `request.body` (default `{}`). `list_connections`, `list_templates`, `list_messages`: the public list method with `request.params`, walked to the last page with the SDK's auto-pager. `get_connection`, `get_template`, `get_message`: the public method with `request.id`. `send_message`: the public send with `request.body`. `list_automations`, `list_events`: the public list method with `request.params`, walked to the end (`list_events` passes each `next_cursor` back as `after`, not `cursor`). `get_automation`, `get_automation_run`: the public get with `request.id`. `run_automation`: `automations.run` with `request.id` (the automation) and `request.body`. `verify_webhook`: `webhooks.verify` with `request.webhook` (`raw_body`, `headers`, `secret`, `now`, optional `tolerance_sec`); it makes no HTTP request. |
+| `request.webhook` | `verify_webhook` only: the delivery exactly as received and the verifier's clock (`now`, ISO 8601). The signatures in these cases were computed outside any SDK (HMAC-SHA256, the secret as UTF-8 bytes, over `<timestamp>.<raw_body>`). |
 | `request.params`, `request.id` | A list's filters and `limit` (the pager adds `cursor`), as given; the id of a get. |
 | `setup` | Calls made first, in order, with the same client and the same fields as `request`; their outcomes are not checked (a setup send may be refused on purpose). Every `expect_*` sees only the main request's requests and waits. |
 | `clock_advance_ms` | After `setup`, before the main request, the runner moves the fake's clock forward this much (the clock is fixed per case, see below). |
-| `after_setup` | Fake state changed after `setup` and `clock_advance_ms`, before the main request: `credits`, `connection_status` (connection id to `active` or `inactive`). |
+| `after_setup` | Fake state changed after `setup` and `clock_advance_ms`, before the main request: `credits`, `connection_status` (connection id to `active` or `inactive`), `message_status` (message id to `{ status, failure? }`, the fake's `setMessageStatus`), `run_status` (run id to `{ status, error? }`, `setRunStatus`), `automations` (automations added, in order, `addAutomation`), `integration_id` (the identity's `integration.id` from then on), `events` (events added to the feed, in order). |
 | `expect_fake_state` | After the main request: `credits` (sends left), `message_count` (messages the fake holds). |
-| `fake_state` | Set on the fake after the reset, before `setup`: `credits` (sends left before 402 `insufficient_credits`; null, the default, is unlimited) and `capabilities` (merged over `FAKE_IDENTITY`'s; only an explicit `false` turns one off). The runner serves `FAKE_IDENTITY` with those capabilities on every case. |
+| `fake_state` | Set on the fake after the reset, before `setup`: `credits` (sends left before 402 `insufficient_credits`; null, the default, is unlimited), `scopes` (replaces the identity's) and `capabilities` (merged over `FAKE_IDENTITY`'s; only an explicit `false` turns one off). The runner serves `FAKE_IDENTITY` with those capabilities on every case. |
 | `request.options` | Per-call options: `idempotency_key`, `timeout_ms`, `max_retries`. |
 | `request.override_headers` | Runner hook for cases about the fake's own refusals: on every attempt the runner's transport replaces these headers after the SDK built the request (a string sets it, `null` removes it). Stands in for a client that breaks the rules (no `Idempotency-Key`, an invalid one). |
 | `client_options` | Client construction: `api_key`, `timeout_ms`, `max_retries`. Unset means the SDK default. |
@@ -61,6 +62,42 @@ A runner in any language:
    `server` responses in order. Each request takes the next queued response; when the queue is
    empty the fake answers with its normal routes (`/me`, `_test/echo` echoing its body and key,
    the messaging routes, 404 `not_found` for anything else).
+
+   The automation routes answer from `FAKE_AUTOMATIONS` (`docs/testing.md`): `a0000000-0000-4000-8000-000000000001`
+   active, `...0002` paused, `...0003` active with no `event_names` (an automation added with
+   an empty `event_names` is served with `null`, as the API serves it); listed newest first by creation with `has_more`
+   (a fixture was created at its `updated_at`, an automation added in `after_setup` at the
+   clock's time; an edit never moves one), the cursor base64url (no padding) of
+   `{"v":1,"k":[<created_at>,<id>]}`, the creation time in UTC with microseconds
+   (`2026-01-01T00:00:03.000000Z`). A run is checked in
+   this order: scope `automations.trigger` (403), the body schema (400 with `details.fields`:
+   `event_name` `[A-Za-z0-9_.:-]{1,128}`, `variables` at most 50 with names
+   `[A-Za-z0-9_]{1,64}` and text values up to 2000, `data` an object of at most 16 KiB, no other
+   field), then the key's rules, then the automation (404), the `automations` capability (403
+   `capability_disabled`), `active` (422 `validation_failed`, `details.reason`
+   `automation_paused`); accepted, 202 and the run `queued`, unless the automation's
+   `event_names` is a non-empty list without the run's `event_name`: then the run is recorded
+   and ends at once, `cancelled` with `error.code` `event_not_accepted` (still 202, and its
+   `automation_run.finished` is recorded). The reads (`GET /automations`, `/automations/{id}`,
+   `/automation-runs/{id}`) are 403 `capability_disabled` too when `automations` is off. Run ids are
+   `b0000000-0000-4000-8000-` and a 12-digit count from 1 after the reset. A run belongs to the
+   integration that started it: `GET /automation-runs/{id}` from another integration is 404. Reads take scope
+   `automations.read`, `GET /events` scope `events.read` (the fake identity holds all five scopes
+   unless `fake_state.scopes` says otherwise).
+
+   The event feed is oldest first; event ids are `evt_fake_000001`, ... after the reset;
+   `occurred_at` is the clock, `account_id` `acc_fake_0001`. Its cursor is base64url of
+   `{"v":1,"s":<n>}` (the last served event's place); a page carries `has_more` and, even when it
+   is false, a `next_cursor` to resume from (the `after` sent, or null, when it served nothing).
+   A page is 100 events unless `limit` says otherwise; a blank `limit` is unset (100), as the
+   lists read it, and one that is not a whole number from 1 to 100 is 400 `invalid_request`
+   (`details.fields: ["limit"]`). A message sent with an `Idempotency-Key`
+   records `message.<status>` on each status move (data: the message as it then is plus
+   `message_id`; `idempotency_key`: the send's key); a run reaching `succeeded`, `failed` or
+   `cancelled` records `automation_run.finished` (data: `id`, `automation_id`, `status`,
+   `error` (default `engine_error` on `failed`, `cancelled` on `cancelled`, with the API's
+   message for the code), `finished_at`, `event_name`; the run's key). An `after` it cannot read is 400
+   `invalid_request` with `details.fields: ["after"]`.
 
    The messaging routes answer from the fake's default fixtures (`FAKE_CONNECTIONS`,
    `FAKE_TEMPLATES`; `docs/testing.md` lists them with their ids), newest first by
@@ -103,7 +140,9 @@ runner must not fake the clock for the HTTP attempt itself; only the wait betwee
 
 The error class names are the same in every SDK: `APIError`, `AuthenticationError`,
 `PermissionDeniedError`, `InsufficientCreditsError`, `ValidationError`, `NotFoundError`,
-`RateLimitError`, `ConflictError`, `APIConnectionError`, `APITimeoutError`.
+`RateLimitError`, `ConflictError`, `APIConnectionError`, `APITimeoutError`, and
+`WebhookSignatureError` (status null, never retryable; codes `missing_headers`, `malformed`,
+`expired`, `mismatch`, `invalid_payload`).
 
 ## Runner-local tests (not expressible as cases)
 
@@ -113,6 +152,22 @@ HTTP attempt and during the wait between retries stops the call with no further 
 `packages/node/test/client.test.ts` and `retry.test.ts`).
 
 ## What is covered
+
+Automations and events (`automations_*`, `automation_runs_*`, `events_*`): list paging with
+`has_more` (and `next_cursor` left out), gets and their 404, the scopes' 403s, a run with the
+caller's key and a generated one, its replay (also after the 24 h window) and
+`idempotency_key_reused`, 422
+`automation_paused`, 404, 403 `capability_disabled`, the body schema's 400, a 503 retried with
+the same key and body, `.`/`..` refused; the event feed paged with `after`, a page with
+`has_more: false` ending the walk (also when it hands back the cursor it was asked with),
+`has_more: true` with no cursor and a repeated cursor as
+`unexpected_response`, an unreadable `after`, and the events recorded for a message's moves and a
+finished run. `webhooks.verify` (`webhook_verify_*`): a good delivery, header names in any case,
+rotation (several `v1`), the tolerance's edge and the caller's own tolerance; `missing_headers`,
+`malformed` (no `t`, uppercase hex, `t` not the timestamp header), `expired` (past and future),
+`mismatch` (body changed, another secret), `invalid_payload` (not JSON, `data` not an object); an
+unknown type, and a known type whose data has another shape, returned as they are (narrowing is
+the guards' job, not `verify`'s).
 
 Messaging: a send's key bound to its message after the 24 h window (its checks still run
 first: an inactive connection is 422; then the same body replayed at no

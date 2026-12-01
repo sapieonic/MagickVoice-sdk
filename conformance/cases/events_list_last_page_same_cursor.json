@@ -1,0 +1,58 @@
+{
+  "name": "events_list_last_page_same_cursor",
+  "description": "A last page (has_more: false) that hands back the after it was asked with (nothing new since) ends the walk cleanly; only has_more: true with a repeated cursor is an error.",
+  "request": {
+    "method": "list_events"
+  },
+  "server": [
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_1"
+      },
+      "body": {
+        "data": [
+          {
+            "id": "e1"
+          }
+        ],
+        "next_cursor": "c1",
+        "has_more": true
+      }
+    },
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_2"
+      },
+      "body": {
+        "data": [],
+        "next_cursor": "c1",
+        "has_more": false
+      }
+    }
+  ],
+  "expect": {
+    "result": [
+      {
+        "id": "e1"
+      }
+    ],
+    "request_id": "req_1"
+  },
+  "expect_attempts": 2,
+  "expect_request_lines": [
+    {
+      "method": "GET",
+      "path": "/integrations/v1/events",
+      "query": {}
+    },
+    {
+      "method": "GET",
+      "path": "/integrations/v1/events",
+      "query": {
+        "after": "c1"
+      }
+    }
+  ]
+}

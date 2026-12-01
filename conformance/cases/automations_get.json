@@ -1,0 +1,30 @@
+{
+  "name": "automations_get",
+  "description": "automations.get answers the automation.",
+  "request": {
+    "method": "get_automation",
+    "id": "a0000000-0000-4000-8000-000000000001"
+  },
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "name": "Payment follow-up",
+      "status": "active",
+      "event_names": [
+        "call.dispositioned"
+      ],
+      "sample_payload": {
+        "variables": {
+          "customer_name": "Asha"
+        },
+        "data": {
+          "disposition": "interested"
+        }
+      },
+      "updated_at": "2026-01-01T00:00:01.000Z"
+    },
+    "request_id": "req_fake_000001"
+  },
+  "expect_attempts": 1
+}

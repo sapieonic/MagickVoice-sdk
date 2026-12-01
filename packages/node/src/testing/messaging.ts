@@ -1,3 +1,5 @@
+import { FakeEventLog } from './events.js';
+import { decodeKeysetCursor, invalidFields, isObject, keysetPage, parseLimit, refuse, uuidFor } from './shared.js';
 import type {
   Connection,
   ErrorCode,
@@ -142,6 +144,8 @@ export interface FakeMessagingOptions {
   credits?: number | null;
   /** The clock for new timestamps. Default `() => new Date()`. */
   now?: () => Date;
+  /** Where `message.*` events are recorded. Default: a log of its own. */
+  events?: FakeEventLog;
 }
 
 /** An API refusal: the status, code and message (and `details`) of the v1 error envelope. */
@@ -185,26 +189,12 @@ export type _EveryFailureCodeListed = AssertNever<Exclude<MessageFailureCode, (t
 const PARAMETER_TYPES = ['text', 'image', 'video', 'document', 'location', 'currency', 'date_time'];
 const RANK: Record<MessageStatus, number> = { queued: 0, sent: 1, delivered: 2, read: 3, failed: 4 };
 
-// Its own copy: the testing entry imports only the package's public entry, not `internal.ts`.
-function isObject(value: unknown): value is Record<string, unknown> {
-  return typeof value === 'object' && value !== null && !Array.isArray(value);
-}
-
 function isString(value: unknown, min: number, max: number): value is string {
   return typeof value === 'string' && value.length >= min && value.length <= max;
 }
 
 function onlyKeys(value: Record<string, unknown>, allowed: readonly string[]): string | undefined {
   return Object.keys(value).find((k) => !allowed.includes(k));
-}
-
-function refuse(status: number, code: ErrorCode, message: string, details?: Record<string, unknown>): FakeRefusal {
-  return { ok: false, status, code, message, ...(details ? { details } : {}) };
-}
-
-/** Master's 400 for a request that fails its schema: the failing field paths, never the values. */
-function invalidFields(fields: string[], message = 'The request is not valid.'): FakeRefusal {
-  return refuse(400, 'invalid_request', message, { fields: [...new Set(fields)] });
 }
 
 /** Master's fixed copy for each 422 reason (`messaging.routes.ts`). */
@@ -229,28 +219,6 @@ const CHANNEL_CAPABILITY: Record<string, string> = {
   whatsapp: 'messaging.whatsapp',
   whatsapp_personal: 'messaging.whatsapp_personal',
 };
-
-function uuidFor(prefix: string, n: number): string {
-  return `${prefix}-0000-4000-8000-${String(n).padStart(12, '0')}`;
-}
-
-/** Master's opaque keyset cursor: base64url JSON `{ v: 1, k: [created_at, id] }`. */
-function encodeCursor(key: [string, string]): string {
-  return Buffer.from(JSON.stringify({ v: 1, k: key }), 'utf8').toString('base64url');
-}
-
-function decodeCursor(cursor: string): [string, string] | null {
-  if (!/^[A-Za-z0-9_-]+$/.test(cursor)) return null;
-  let parsed: unknown;
-  try {
-    parsed = JSON.parse(Buffer.from(cursor, 'base64url').toString('utf8'));
-  } catch {
-    return null;
-  }
-  if (!isObject(parsed) || parsed.v !== 1 || !Array.isArray(parsed.k) || parsed.k.length !== 2) return null;
-  const [at, id] = parsed.k as unknown[];
-  return typeof at === 'string' && typeof id === 'string' ? [at, id] : null;
-}
 
 /** The failing field paths of a raw `template.components`, as Zod reports them. */
 function componentFields(components: unknown): string[] {
@@ -283,13 +251,6 @@ function componentFields(components: unknown): string[] {
   return fields;
 }
 
-/** A positive whole number, as Master's `blankAsUnset(z.coerce.number().int().min(1).max(100).default(25))` reads it. */
-function parseLimit(raw: string | undefined): number | null {
-  if (raw === undefined || raw.trim() === '') return 25;
-  const n = Number(raw);
-  return Number.isInteger(n) && n >= 1 && n <= 100 ? n : null;
-}
-
 /** Options of `FakeMessaging.send`: what the identity says about the account. */
 export interface FakeSendContext {
   /** The identity's capabilities: only an explicit `false` turns one off, as the API's kill switch reads it. */
@@ -301,6 +262,11 @@ export interface FakeSendContext {
    * no credit, as the API does when a key is reused with the same body after its 24 h window.
    */
   sendKey?: string;
+  /**
+   * The `Idempotency-Key` the send carried. Only a message sent with one produces events (as the
+   * API's: only messages an integration sent through v1), each carrying the key.
+   */
+  idempotencyKey?: string;
 }
 
 /** The request schema's checks on a send body (see `FakeMessaging.validateSendBody`). */
@@ -369,7 +335,13 @@ function collection<T extends { id: string }>(items: T[]): Collection<T> {
  * Every read returns a copy: changing what a method returned changes nothing in the fake.
  */
 export class FakeMessaging {
-  readonly #initial: Required<Omit<FakeMessagingOptions, 'now'>>;
+  readonly #initial: Required<Omit<FakeMessagingOptions, 'now' | 'events'>>;
+  /** The event feed `setMessageStatus` records `message.*` in. */
+  readonly events: FakeEventLog;
+  /** Whether `events` is this instance's own log (none was given), which `reset()` then empties. */
+  readonly #ownsEvents: boolean;
+  /** message id -> the Idempotency-Key it was sent with. */
+  readonly #keys = new Map<string, string>();
   readonly #now: () => Date;
   /** sendKey -> the message it recorded: the messaging service's own de-duplication, which never expires. */
   readonly #bindings = new Map<string, Message>();
@@ -387,10 +359,16 @@ export class FakeMessaging {
       credits: options.credits ?? null,
     });
     this.#now = options.now ?? (() => new Date());
+    this.#ownsEvents = options.events === undefined;
+    this.events = options.events ?? new FakeEventLog({ now: this.#now });
     this.reset();
   }
 
-  /** Back to the state it was built with. Ids restart, so a run after `reset()` repeats exactly. */
+  /**
+   * Back to the state it was built with. Ids restart, so a run after `reset()` repeats exactly.
+   * Empties `events` only when it is this instance's own log (a log passed in, as the fakes pass
+   * theirs, is the owner's to reset).
+   */
   reset(): this {
     const initial = structuredClone(this.#initial);
     this.#connections = collection(initial.connections);
@@ -399,6 +377,8 @@ export class FakeMessaging {
     this.#credits = initial.credits;
     this.#ids = 0;
     this.#bindings.clear();
+    this.#keys.clear();
+    if (this.#ownsEvents) this.events.reset();
     return this;
   }
 
@@ -509,9 +489,14 @@ export class FakeMessaging {
 
   /**
    * Moves a message on, as the provider's callbacks would: `queued` -> `sent` -> `delivered` ->
-   * `read` (a step may be skipped; the skipped steps' timestamps are filled in), or `failed` from
+   * `read` (a step may be skipped; only the new status's timestamp is set, a skipped step's stays
+   * null, as Master records only the timestamp pushed), or `failed` from
    * `queued` or `sent`, with a failure code. Status only moves forward, as the API's does: any
    * other move throws, so a test cannot script what the API never reports.
+   *
+   * A message sent through the fake with an `Idempotency-Key` records the event for its new status
+   * (`message.sent`, `message.delivered`, `message.read`, `message.failed`; one per move, data the
+   * message as it now is plus `message_id` (= `id`), `idempotency_key` the send's key) in `events`.
    */
   setMessageStatus(id: string, status: MessageStatus, change: MessageStatusChange = {}): Message {
     const message = this.#find(this.#messages, id, 'message');
@@ -530,11 +515,17 @@ export class FakeMessaging {
       if (change.failure !== undefined) throw new RangeError('A failure goes only with status failed.');
       if (from === 'failed' || RANK[status] <= RANK[from]) throw new RangeError(`A ${from} message cannot move to ${status}.`);
       message.status = status;
-      message.sent_at ??= at;
-      if (RANK[status] >= RANK.delivered) message.delivered_at ??= at;
-      if (status === 'read') message.read_at ??= at;
+      // As Master: only the pushed status's timestamp is set; a skipped step's stays null.
+      if (status === 'sent') message.sent_at = at;
+      if (status === 'delivered') message.delivered_at = at;
+      if (status === 'read') message.read_at = at;
     }
     message.updated_at = at;
+    const key = this.#keys.get(message.id);
+    if (key !== undefined) {
+      // `record` copies what it is given.
+      this.events.record(`message.${message.status}`, { ...message, message_id: message.id }, key, at);
+    }
     return structuredClone(message);
   }
 
@@ -658,6 +649,7 @@ export class FakeMessaging {
       false,
     );
     if (context.sendKey !== undefined) this.#bindings.set(context.sendKey, message);
+    if (context.idempotencyKey !== undefined) this.#keys.set(message.id, context.idempotencyKey);
     return { ok: true, value: structuredClone(message) };
   }
 
@@ -742,23 +734,18 @@ export class FakeMessaging {
     if (fields.length > 0 || limit === null) return invalidFields(fields);
     let after: [string, string] | null = null;
     if (query.cursor !== undefined) {
-      after = decodeCursor(query.cursor);
+      after = decodeKeysetCursor(query.cursor);
       if (after === null) {
         return invalidFields(['cursor'], 'cursor is not valid; pass back a next_cursor exactly as it was returned');
       }
     }
-    const rest = items
-      .filter(
-        (r) =>
-          keep(r, query) &&
-          (after === null || r.created_at < after[0] || (r.created_at === after[0] && r.id < after[1])),
-      )
-      .sort((a, b) => (a.created_at !== b.created_at ? (a.created_at < b.created_at ? 1 : -1) : a.id < b.id ? 1 : a.id > b.id ? -1 : 0))
-      .slice(0, limit + 1);
-    const served = rest.slice(0, limit);
-    const last = served[served.length - 1];
-    const next = rest.length > limit && last !== undefined ? encodeCursor([last.created_at, last.id]) : null;
-    return { ok: true, value: { data: structuredClone(served), next_cursor: next } };
+    const page = keysetPage(
+      items.filter((r) => keep(r, query)),
+      (r) => r.created_at,
+      after,
+      limit,
+    );
+    return { ok: true, value: { data: structuredClone(page.served), next_cursor: page.nextCursor } };
   }
 
   #iso(): string {

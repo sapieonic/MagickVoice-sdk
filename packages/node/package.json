@@ -1,6 +1,6 @@
 {
   "name": "@magickvoice/sdk",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Official Node.js SDK for the MagickVoice Integrations API (v1).",
   "license": "UNLICENSED",
   "repository": {

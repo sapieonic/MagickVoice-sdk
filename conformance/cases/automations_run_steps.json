@@ -1,0 +1,250 @@
+{
+  "name": "automations_run_steps",
+  "description": "A run of an automation the server describes starts with one pending entry per send or webhook step (waits and branches have none), under the same indexes as Automation.steps, and waiting_until null.",
+  "request": {
+    "method": "run_automation",
+    "id": "a0000000-0000-4000-8000-000001000001",
+    "body": {
+      "event_name": "call.finished",
+      "variables": {
+        "customer_name": "Asha Rao"
+      }
+    },
+    "options": {
+      "idempotency_key": "run_42"
+    }
+  },
+  "after_setup": {
+    "automations": [
+      {
+        "name": "After a call",
+        "sample_payload": {
+          "variables": {
+            "customer_name": "Asha Rao",
+            "order_ref": ""
+          }
+        },
+        "source": "agency_call",
+        "inputs": [
+          {
+            "name": "customer_number",
+            "label": "Customer's number",
+            "steps": [
+              0
+            ]
+          },
+          {
+            "name": "customer_name",
+            "label": "Customer's name",
+            "steps": [
+              0
+            ]
+          },
+          {
+            "name": "outcome_code",
+            "label": "Outcome code",
+            "steps": [
+              2
+            ]
+          },
+          {
+            "name": "customer_email",
+            "label": "Customer's email",
+            "steps": [
+              3
+            ]
+          },
+          {
+            "name": "order_ref",
+            "label": "order_ref",
+            "steps": [
+              3
+            ]
+          },
+          {
+            "name": "promise_amount",
+            "label": "Promised amount",
+            "steps": [
+              3
+            ]
+          },
+          {
+            "name": "outcome",
+            "label": "Outcome",
+            "steps": [
+              4
+            ]
+          },
+          {
+            "name": "talk_seconds",
+            "label": "Talk time in seconds",
+            "steps": []
+          }
+        ],
+        "steps": [
+          {
+            "index": 0,
+            "step_id": "s_whatsapp",
+            "kind": "send",
+            "depth": 0,
+            "label": null,
+            "arm": null,
+            "conditional": false,
+            "channel": "whatsapp_personal",
+            "connection": {
+              "id": "c0000000-0000-4000-8000-000000000002",
+              "name": "Sales phone",
+              "address": "+919000000001",
+              "status": "inactive"
+            },
+            "template": null,
+            "wait_seconds": null,
+            "reads": [
+              "customer_number",
+              "customer_name"
+            ]
+          },
+          {
+            "index": 1,
+            "step_id": "s_wait",
+            "kind": "wait",
+            "depth": 0,
+            "label": null,
+            "arm": null,
+            "conditional": false,
+            "channel": null,
+            "connection": null,
+            "template": null,
+            "wait_seconds": 172800,
+            "reads": []
+          },
+          {
+            "index": 2,
+            "step_id": "s_branch",
+            "kind": "branch",
+            "depth": 0,
+            "label": "Will they pay?",
+            "arm": null,
+            "conditional": false,
+            "channel": null,
+            "connection": null,
+            "template": null,
+            "wait_seconds": null,
+            "reads": [
+              "outcome_code"
+            ]
+          },
+          {
+            "index": 3,
+            "step_id": "s_email",
+            "kind": "send",
+            "depth": 1,
+            "label": null,
+            "arm": {
+              "id": "arm_pay",
+              "label": "Will pay"
+            },
+            "conditional": true,
+            "channel": "email",
+            "connection": {
+              "id": "c0000000-0000-4000-8000-0000000000e1",
+              "name": "Billing",
+              "address": "billing@example.com",
+              "status": "active"
+            },
+            "template": {
+              "name": "Payment link",
+              "status": "approved"
+            },
+            "wait_seconds": null,
+            "reads": [
+              "customer_email",
+              "order_ref",
+              "promise_amount"
+            ]
+          },
+          {
+            "index": 4,
+            "step_id": "s_hook",
+            "kind": "webhook",
+            "depth": 1,
+            "label": null,
+            "arm": {
+              "id": "otherwise",
+              "label": null
+            },
+            "conditional": false,
+            "channel": null,
+            "connection": null,
+            "template": null,
+            "wait_seconds": null,
+            "reads": [
+              "outcome"
+            ]
+          }
+        ],
+        "ready": false,
+        "problems": [
+          {
+            "step": 0,
+            "code": "connection_inactive"
+          },
+          {
+            "step": 3,
+            "code": "unfilled_blank",
+            "blank": "due_date"
+          }
+        ]
+      }
+    ]
+  },
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "b0000000-0000-4000-8000-000000000001",
+      "automation_id": "a0000000-0000-4000-8000-000001000001",
+      "status": "queued",
+      "error": null,
+      "created_at": "2026-01-02T00:00:00.000Z",
+      "finished_at": null,
+      "steps": [
+        {
+          "index": 0,
+          "step_id": "s_whatsapp",
+          "kind": "send",
+          "channel": "whatsapp_personal",
+          "status": "pending",
+          "error_code": null,
+          "blank": null,
+          "connection_name": "Sales phone",
+          "template_name": null
+        },
+        {
+          "index": 3,
+          "step_id": "s_email",
+          "kind": "send",
+          "channel": "email",
+          "status": "pending",
+          "error_code": null,
+          "blank": null,
+          "connection_name": "Billing",
+          "template_name": "Payment link"
+        },
+        {
+          "index": 4,
+          "step_id": "s_hook",
+          "kind": "webhook",
+          "channel": null,
+          "status": "pending",
+          "error_code": null,
+          "blank": null,
+          "connection_name": null,
+          "template_name": null
+        }
+      ],
+      "waiting_until": null
+    },
+    "idempotent_replayed": false
+  },
+  "expect_attempts": 1
+}

@@ -1,0 +1,68 @@
+{
+  "name": "automation_runs_get_unknown_step_code",
+  "description": "A step error code and fields a newer server adds reach the caller untouched (the caller treats a code it does not know as step_failed; the SDK does not rewrite it).",
+  "request": {
+    "method": "get_automation_run",
+    "id": "b0000000-0000-4000-8000-000000000001"
+  },
+  "server": [
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_1"
+      },
+      "body": {
+        "id": "b0000000-0000-4000-8000-000000000001",
+        "automation_id": "a0000000-0000-4000-8000-000001000001",
+        "status": "succeeded",
+        "error": null,
+        "created_at": "2026-01-02T00:00:00.000Z",
+        "finished_at": "2026-01-02T00:00:00.000Z",
+        "steps": [
+          {
+            "index": 0,
+            "step_id": "s_whatsapp",
+            "kind": "send",
+            "channel": "whatsapp_personal",
+            "status": "failed",
+            "error_code": "sender_quarantined",
+            "blank": null,
+            "connection_name": "Sales phone",
+            "template_name": null,
+            "attempts": 2
+          }
+        ],
+        "waiting_until": null,
+        "cost": 1
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "id": "b0000000-0000-4000-8000-000000000001",
+      "automation_id": "a0000000-0000-4000-8000-000001000001",
+      "status": "succeeded",
+      "error": null,
+      "created_at": "2026-01-02T00:00:00.000Z",
+      "finished_at": "2026-01-02T00:00:00.000Z",
+      "steps": [
+        {
+          "index": 0,
+          "step_id": "s_whatsapp",
+          "kind": "send",
+          "channel": "whatsapp_personal",
+          "status": "failed",
+          "error_code": "sender_quarantined",
+          "blank": null,
+          "connection_name": "Sales phone",
+          "template_name": null,
+          "attempts": 2
+        }
+      ],
+      "waiting_until": null,
+      "cost": 1
+    },
+    "request_id": "req_1"
+  },
+  "expect_attempts": 1
+}

@@ -1,0 +1,232 @@
+{
+  "name": "automations_get_unknown_codes",
+  "description": "A problem code, a step kind and fields a newer server adds reach the caller untouched: not refused, not dropped, not renamed.",
+  "request": {
+    "method": "get_automation",
+    "id": "a0000000-0000-4000-8000-000000000001"
+  },
+  "server": [
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_1"
+      },
+      "body": {
+        "id": "a0000000-0000-4000-8000-000000000001",
+        "name": "After a call",
+        "status": "active",
+        "event_names": null,
+        "sample_payload": {
+          "variables": {
+            "customer_name": "Asha Rao",
+            "order_ref": ""
+          }
+        },
+        "updated_at": "2026-01-02T00:00:00.000Z",
+        "source": "agency_call",
+        "inputs": [
+          {
+            "name": "customer_number",
+            "label": "Customer's number",
+            "steps": [
+              0
+            ]
+          },
+          {
+            "name": "customer_name",
+            "label": "Customer's name",
+            "steps": [
+              0
+            ]
+          },
+          {
+            "name": "outcome_code",
+            "label": "Outcome code",
+            "steps": [
+              2
+            ]
+          },
+          {
+            "name": "customer_email",
+            "label": "Customer's email",
+            "steps": [
+              3
+            ]
+          },
+          {
+            "name": "order_ref",
+            "label": "order_ref",
+            "steps": [
+              3
+            ]
+          },
+          {
+            "name": "promise_amount",
+            "label": "Promised amount",
+            "steps": [
+              3
+            ]
+          },
+          {
+            "name": "outcome",
+            "label": "Outcome",
+            "steps": [
+              4
+            ]
+          },
+          {
+            "name": "talk_seconds",
+            "label": "Talk time in seconds",
+            "steps": []
+          }
+        ],
+        "steps": [
+          {
+            "index": 0,
+            "step_id": "s_whatsapp",
+            "kind": "sms_blast",
+            "depth": 0,
+            "label": null,
+            "arm": null,
+            "conditional": false,
+            "channel": "whatsapp_personal",
+            "connection": {
+              "id": "c0000000-0000-4000-8000-000000000002",
+              "name": "Sales phone",
+              "address": "+919000000001",
+              "status": "inactive"
+            },
+            "template": null,
+            "wait_seconds": null,
+            "reads": [
+              "customer_number",
+              "customer_name"
+            ],
+            "retries_left": 3
+          }
+        ],
+        "ready": false,
+        "problems": [
+          {
+            "step": 0,
+            "code": "sender_quarantined",
+            "until": "2026-03-01"
+          }
+        ],
+        "owner_team": {
+          "id": "team_1"
+        }
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "name": "After a call",
+      "status": "active",
+      "event_names": null,
+      "sample_payload": {
+        "variables": {
+          "customer_name": "Asha Rao",
+          "order_ref": ""
+        }
+      },
+      "updated_at": "2026-01-02T00:00:00.000Z",
+      "source": "agency_call",
+      "inputs": [
+        {
+          "name": "customer_number",
+          "label": "Customer's number",
+          "steps": [
+            0
+          ]
+        },
+        {
+          "name": "customer_name",
+          "label": "Customer's name",
+          "steps": [
+            0
+          ]
+        },
+        {
+          "name": "outcome_code",
+          "label": "Outcome code",
+          "steps": [
+            2
+          ]
+        },
+        {
+          "name": "customer_email",
+          "label": "Customer's email",
+          "steps": [
+            3
+          ]
+        },
+        {
+          "name": "order_ref",
+          "label": "order_ref",
+          "steps": [
+            3
+          ]
+        },
+        {
+          "name": "promise_amount",
+          "label": "Promised amount",
+          "steps": [
+            3
+          ]
+        },
+        {
+          "name": "outcome",
+          "label": "Outcome",
+          "steps": [
+            4
+          ]
+        },
+        {
+          "name": "talk_seconds",
+          "label": "Talk time in seconds",
+          "steps": []
+        }
+      ],
+      "steps": [
+        {
+          "index": 0,
+          "step_id": "s_whatsapp",
+          "kind": "sms_blast",
+          "depth": 0,
+          "label": null,
+          "arm": null,
+          "conditional": false,
+          "channel": "whatsapp_personal",
+          "connection": {
+            "id": "c0000000-0000-4000-8000-000000000002",
+            "name": "Sales phone",
+            "address": "+919000000001",
+            "status": "inactive"
+          },
+          "template": null,
+          "wait_seconds": null,
+          "reads": [
+            "customer_number",
+            "customer_name"
+          ],
+          "retries_left": 3
+        }
+      ],
+      "ready": false,
+      "problems": [
+        {
+          "step": 0,
+          "code": "sender_quarantined",
+          "until": "2026-03-01"
+        }
+      ],
+      "owner_team": {
+        "id": "team_1"
+      }
+    },
+    "request_id": "req_1"
+  },
+  "expect_attempts": 1
+}

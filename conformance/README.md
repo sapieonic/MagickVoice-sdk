@@ -85,6 +85,13 @@ A runner in any language:
    `automations.read`, `GET /events` scope `events.read` (the fake identity holds all five scopes
    unless `fake_state.scopes` says otherwise).
 
+   `source`, `inputs`, `steps`, `ready` and `problems` are served as an added automation gives them
+   (the fixtures have none, as an older server): `source` by the list and the get, the rest by the get
+   alone. A run of an automation with `steps` has `steps` too, one `pending` entry per `send` or
+   `webhook` step (`index`, `step_id`, `kind`, `channel`, `connection_name`, `template_name` from
+   the automation's step, `error_code` and `blank` null), and `waiting_until` null; a final status turns
+   what is still `pending` or `waiting` to `skipped`, and the recorded event carries both fields.
+
    The event feed is oldest first; event ids are `evt_fake_000001`, ... after the reset;
    `occurred_at` is the clock, `account_id` `acc_fake_0001`. Its cursor is base64url of
    `{"v":1,"s":<n>}` (the last served event's place); a page carries `has_more` and, even when it
@@ -162,7 +169,12 @@ the same key and body, `.`/`..` refused; the event feed paged with `after`, a pa
 `has_more: false` ending the walk (also when it hands back the cursor it was asked with),
 `has_more: true` with no cursor and a repeated cursor as
 `unexpected_response`, an unreadable `after`, and the events recorded for a message's moves and a
-finished run. `webhooks.verify` (`webhook_verify_*`): a good delivery, header names in any case,
+finished run. What an automation does and what a run sent (`automations_get_steps`,
+`..._ready_unknown`, `..._older_server`, `..._unknown_codes`, `automations_list_source`,
+`automations_run_steps`, `automation_runs_get_waiting`, `..._failed_step`,
+`..._unknown_step_code`, `events_list_run_finished_steps`, `webhook_verify_run_finished_steps`):
+the new fields reach the caller as sent, a server without them adds nothing, and a field or a code
+the SDK does not know is neither refused nor rewritten. `webhooks.verify` (`webhook_verify_*`): a good delivery, header names in any case,
 rotation (several `v1`), the tolerance's edge and the caller's own tolerance; `missing_headers`,
 `malformed` (no `t`, uppercase hex, `t` not the timestamp header), `expired` (past and future),
 `mismatch` (body changed, another secret), `invalid_payload` (not JSON, `data` not an object); an

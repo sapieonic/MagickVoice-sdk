@@ -1,0 +1,88 @@
+{
+  "name": "automations_get_ready_unknown",
+  "description": "ready: null (the senders and templates could not be checked just now) reaches the caller as null: neither ready, nor left out as an older server does.",
+  "request": {
+    "method": "get_automation",
+    "id": "a0000000-0000-4000-8000-000001000001"
+  },
+  "after_setup": {
+    "automations": [
+      {
+        "name": "After a call",
+        "sample_payload": {
+          "variables": {
+            "customer_name": "Asha Rao",
+            "order_ref": ""
+          }
+        },
+        "source": "custom",
+        "inputs": [],
+        "steps": [
+          {
+            "index": 0,
+            "step_id": null,
+            "kind": "send",
+            "depth": 0,
+            "label": null,
+            "arm": null,
+            "conditional": false,
+            "channel": "telegram",
+            "connection": {
+              "id": "c0000000-0000-4000-8000-0000000000e1",
+              "name": "",
+              "address": null,
+              "status": "unknown"
+            },
+            "template": null,
+            "wait_seconds": null,
+            "reads": []
+          }
+        ],
+        "ready": null,
+        "problems": []
+      }
+    ]
+  },
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "a0000000-0000-4000-8000-000001000001",
+      "name": "After a call",
+      "status": "active",
+      "event_names": null,
+      "sample_payload": {
+        "variables": {
+          "customer_name": "Asha Rao",
+          "order_ref": ""
+        }
+      },
+      "updated_at": "2026-01-02T00:00:00.000Z",
+      "source": "custom",
+      "inputs": [],
+      "steps": [
+        {
+          "index": 0,
+          "step_id": null,
+          "kind": "send",
+          "depth": 0,
+          "label": null,
+          "arm": null,
+          "conditional": false,
+          "channel": "telegram",
+          "connection": {
+            "id": "c0000000-0000-4000-8000-0000000000e1",
+            "name": "",
+            "address": null,
+            "status": "unknown"
+          },
+          "template": null,
+          "wait_seconds": null,
+          "reads": []
+        }
+      ],
+      "ready": null,
+      "problems": []
+    }
+  },
+  "expect_attempts": 1
+}

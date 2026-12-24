@@ -1,0 +1,46 @@
+{
+  "name": "automations_get_older_server",
+  "description": "An older server sends no source, inputs, steps, ready or problems: the SDK answers the automation as sent and makes none of them up.",
+  "request": {
+    "method": "get_automation",
+    "id": "a0000000-0000-4000-8000-000000000001"
+  },
+  "server": [
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_1"
+      },
+      "body": {
+        "id": "a0000000-0000-4000-8000-000000000001",
+        "name": "After a call",
+        "status": "active",
+        "event_names": null,
+        "sample_payload": {
+          "variables": {
+            "customer_name": "Asha Rao",
+            "order_ref": ""
+          }
+        },
+        "updated_at": "2026-01-02T00:00:00.000Z"
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "id": "a0000000-0000-4000-8000-000000000001",
+      "name": "After a call",
+      "status": "active",
+      "event_names": null,
+      "sample_payload": {
+        "variables": {
+          "customer_name": "Asha Rao",
+          "order_ref": ""
+        }
+      },
+      "updated_at": "2026-01-02T00:00:00.000Z"
+    },
+    "request_id": "req_1"
+  },
+  "expect_attempts": 1
+}

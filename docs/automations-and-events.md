@@ -18,7 +18,8 @@ Only automations that start on the generic **external event** trigger are listed
 `{ id, name, status, event_names, sample_payload, updated_at }`, newest first by creation (an
 automation edited while you page keeps its place), `status` `active`, `paused` or
 `draft` (reserved: the API serves none today; treat it as not startable). `event_names` lists the event names it listens for (null: any); `sample_payload` is an
-example run body without its event name, `{ variables?, data? }`, when its author set one.
+example run body without its event name, `{ variables?, data? }`, when its author set one. A
+newer server adds `source` to each, and to `automations.get` [what the automation does](#what-an-automation-does).
 
 ```ts
 for await (const a of mv.automations.list()) console.log(a.id, a.name, a.status);
@@ -55,6 +56,59 @@ A run that does nothing is still accepted (202) but answered already `cancelled`
 when the automation's conditions do not match it. Follow a run with
 `mv.automationRuns.get(run.id)`, or wait for its `automation_run.finished` event.
 
+### What an automation does
+
+`automations.get` also says what the automation reads and sends, and whether it can send now. The
+list has only `source`: get the one you need.
+
+| Field | |
+|---|---|
+| `source` | `agency_call` (made to run after a Magick Agency call) or `custom` |
+| `inputs` | the details it reads: `{ name, label, steps }`. Send each in `variables` under its `name`; `steps` are the indexes of the steps that read it, empty when only the automation's own conditions do |
+| `steps` | every step in walk order, branch routes included: `kind` (`send`, `wait`, `branch`, `webhook`), `depth` and `arm` (the branch route it sits in), `conditional`, and for a `send` its `channel`, `connection` and `template`, each with a `status`; `wait_seconds` for a `wait`. A message's text and a webhook's address are never served |
+| `ready` | `true`: nothing is wrong. `false`: see `problems`. `null`: it could not be checked just now. A paused automation can be ready: look at `status` too |
+| `problems` | `{ step, code, blank? }`: `connection_inactive`, `connection_missing`, `template_missing`, `template_not_approved`, `capability_disabled`, `unfilled_blank` (`blank` names the template's blank) |
+
+```ts
+const a = await mv.automations.get(automationId);
+if (a.ready === undefined) showUnknown();        // an older server: it did not say
+else if (a.ready === null) showCouldNotCheck();  // ask again in a while
+else if (!a.ready) for (const p of a.problems ?? []) showProblem(a.steps?.[p.step], p.code);
+
+// Send only what the automation reads.
+const variables = Object.fromEntries((a.inputs ?? []).map((i) => [i.name, valueFor(i.name)]));
+```
+
+**Every one of these fields is optional.** An older server sends none of them, and the SDK does not
+make them up: read a missing field as "it did not say", never as "all is well". The SDK passes on
+what the API sends as it is, so a newer server's extra fields, and codes this SDK's types do not
+list, reach you too: give every `switch` on a `code`, `kind` or `status` a default.
+
+### What a run sent
+
+`status: 'succeeded'` means the run reached its end, **not** that every message went: a step that
+fails does not fail the run. `steps` says what became of each `send` or `webhook` step, under the
+`index` it has in the automation's `steps` (of the version the run used):
+
+```ts
+const run = await mv.automationRuns.get(runId);
+for (const step of run.steps ?? []) {
+  if (step.status === 'failed') report(step.index, step.error_code, step.blank);
+}
+run.waiting_until; // when the current wait ends; null when it is not waiting
+```
+
+| Step `status` | |
+|---|---|
+| `pending` | not reached yet |
+| `waiting` | the run is paused at a wait just before it (`waiting_until`) |
+| `sent` | handed over |
+| `failed` | see `error_code`: `connection_inactive`, `connection_missing`, `template_missing`, `template_not_approved`, `recipient_missing`, `recipient_invalid`, `unfilled_blank` (`blank`: the variable or template blank with no value), `insufficient_credits`, `capability_disabled`, `provider_rejected`, `delivery_failed`, `step_failed`. Treat a code you do not know as `step_failed` |
+| `skipped` | its own condition was false, its branch route was not taken, or the run ended before it |
+
+`connection_name` and `template_name` say what it used. An older server sends neither `steps` nor
+`waiting_until`: then you know the run ended, not what it sent.
+
 ## Events
 
 Every event has the same envelope:
@@ -66,7 +120,11 @@ Every event has the same envelope:
 | `type` | `data` | `idempotency_key` |
 |---|---|---|
 | `message.sent`, `message.delivered`, `message.read`, `message.failed` | the message as `messages.get` returns it (`id`, `status`, `to`, on `failed` its `failure.code`), plus `message_id` (= `id`) | the key the message was sent with (`messages.send`) |
-| `automation_run.finished` | `{ id, automation_id, status, error, finished_at, event_name }` (`succeeded`, `failed` or `cancelled`) | the key the run was started with |
+| `automation_run.finished` | `{ id, automation_id, status, error, finished_at, event_name }` (`succeeded`, `failed` or `cancelled`), and the run's `steps` and `waiting_until` as they were when it finished (not from an older server) | the key the run was started with |
+
+A finished event is a snapshot. A message the provider reports as failed afterwards turns its step
+to `failed` (`delivery_failed`) on `mv.automationRuns.get`, with no second event: read the run
+again some minutes later when that matters to you.
 
 Only messages your integration sent through this API produce events, and only to your
 integration. Delivery is **at least once**: de-duplicate on the event's `id`. A newer API may add
@@ -157,6 +215,7 @@ standalone export, or `mv.webhooks` on a client.
 ## Testing
 
 `FakeMagickVoice` and the fake server serve all of this (see [testing](testing.md)):
-`automationState` (automations, runs, `setRunStatus`), `eventLog` (the feed; message moves and
+`automationState` (automations and their steps, runs, `setRunStatus`, `setRunSteps`,
+`olderServer`), `eventLog` (the feed; message moves and
 finished runs land there), and `signWebhook` / `signedDelivery` / `FAKE_WEBHOOK_SECRET` to sign a
 delivery for your receiver's tests.

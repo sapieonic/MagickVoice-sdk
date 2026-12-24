@@ -22,7 +22,9 @@ const me = await mv.me();
   `idempotentReplayed`, `idempotencyKey`, `requestId`), `mv.messages.get(id, options?)`,
   `mv.messages.list(params?, options?)` (`messages.retrieve` was renamed to `messages.get`)
 - `mv.automations.list(params?)`, `mv.automations.get(id)`, `mv.automations.run(id, body, { idempotencyKey? })`,
-  `mv.automationRuns.get(id)`, `mv.events.list({ after?, limit? })` (oldest first, stable cursor)
+  `mv.automationRuns.get(id)`, `mv.events.list({ after?, limit? })` (oldest first, stable cursor).
+  From a newer server `automations.get` also says what the automation reads and sends (`inputs`, `steps`) and
+  whether it can (`ready`, `problems`), and a run what became of each step (`steps`, `waiting_until`)
 - `webhooks.verify(rawBody, headers, secret, { toleranceSec? })` (also `mv.webhooks`): the typed event, or
   `WebhookSignatureError` (`missing_headers`, `malformed`, `expired`, `mismatch`, `invalid_payload`)
 - Lists are lazy `PagePromise`s: `await` for the first `Page`, `for await` for every item.

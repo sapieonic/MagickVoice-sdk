@@ -1,0 +1,115 @@
+{
+  "name": "automation_runs_get_failed_step",
+  "description": "A run whose step failed is still succeeded with error null: only steps[] says which message did not go (error_code, blank) and which step was skipped.",
+  "request": {
+    "method": "get_automation_run",
+    "id": "b0000000-0000-4000-8000-000000000001"
+  },
+  "server": [
+    {
+      "status": 200,
+      "headers": {
+        "x-request-id": "req_1"
+      },
+      "body": {
+        "id": "b0000000-0000-4000-8000-000000000001",
+        "automation_id": "a0000000-0000-4000-8000-000001000001",
+        "status": "succeeded",
+        "error": null,
+        "created_at": "2026-01-02T00:00:00.000Z",
+        "finished_at": "2026-01-02T00:00:00.000Z",
+        "steps": [
+          {
+            "index": 0,
+            "step_id": "s_whatsapp",
+            "kind": "send",
+            "channel": "whatsapp_personal",
+            "status": "sent",
+            "error_code": null,
+            "blank": null,
+            "connection_name": "Sales phone",
+            "template_name": null
+          },
+          {
+            "index": 3,
+            "step_id": "s_email",
+            "kind": "send",
+            "channel": "email",
+            "status": "failed",
+            "error_code": "unfilled_blank",
+            "blank": "customer_email",
+            "connection_name": "Billing",
+            "template_name": "Payment link"
+          },
+          {
+            "index": 4,
+            "step_id": "s_hook",
+            "kind": "webhook",
+            "channel": null,
+            "status": "skipped",
+            "error_code": null,
+            "blank": null,
+            "connection_name": null,
+            "template_name": null
+          }
+        ],
+        "waiting_until": null
+      }
+    }
+  ],
+  "expect": {
+    "result": {
+      "id": "b0000000-0000-4000-8000-000000000001",
+      "automation_id": "a0000000-0000-4000-8000-000001000001",
+      "status": "succeeded",
+      "error": null,
+      "created_at": "2026-01-02T00:00:00.000Z",
+      "finished_at": "2026-01-02T00:00:00.000Z",
+      "steps": [
+        {
+          "index": 0,
+          "step_id": "s_whatsapp",
+          "kind": "send",
+          "channel": "whatsapp_personal",
+          "status": "sent",
+          "error_code": null,
+          "blank": null,
+          "connection_name": "Sales phone",
+          "template_name": null
+        },
+        {
+          "index": 3,
+          "step_id": "s_email",
+          "kind": "send",
+          "channel": "email",
+          "status": "failed",
+          "error_code": "unfilled_blank",
+          "blank": "customer_email",
+          "connection_name": "Billing",
+          "template_name": "Payment link"
+        },
+        {
+          "index": 4,
+          "step_id": "s_hook",
+          "kind": "webhook",
+          "channel": null,
+          "status": "skipped",
+          "error_code": null,
+          "blank": null,
+          "connection_name": null,
+          "template_name": null
+        }
+      ],
+      "waiting_until": null
+    },
+    "request_id": "req_1"
+  },
+  "expect_attempts": 1,
+  "expect_request_lines": [
+    {
+      "method": "GET",
+      "path": "/integrations/v1/automation-runs/b0000000-0000-4000-8000-000000000001",
+      "query": {}
+    }
+  ]
+}

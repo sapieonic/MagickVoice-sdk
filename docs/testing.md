@@ -350,7 +350,43 @@ No fixture is `draft`: the API reserves that status and serves none today. `addA
   `succeeded`, `failed` (default error `engine_error`) or `cancelled` (default `cancelled`);
   `error` is `{ code, message }` or a code alone (the API's copy). A final status sets
   `finished_at` and records `automation_run.finished` (data `id`, `automation_id`, `status`,
-  `error`, `finished_at`, `event_name`) carrying the run's `Idempotency-Key`.
+  `error`, `finished_at`, `event_name`, and `steps` and `waiting_until` for a run that has steps)
+  carrying the run's `Idempotency-Key`.
+- `source`, `inputs`, `steps`, `ready` and `problems` are served as you script them
+  (`addAutomation`, `updateAutomation`): the list serves `source` alone, `automations.get` all of
+  them. The fixtures have none, so **by default the fake is an older server** and no test sees a
+  field it did not script. The fake checks nothing here: `ready` and `problems` do not follow
+  `FakeMessaging`'s connections, nor `sample_payload` the `inputs`.
+- A run of an automation with `steps` starts with one `pending` entry per `send` or `webhook` step
+  and `waiting_until` null; a run of one without has neither field. `automationState.setRunSteps(runId,
+  [{ index, ...fields }], { waitingUntil? })` changes the steps it names, in any status (a step not
+  there yet is added, so a run without steps can be given some): `failed` alone is `step_failed`,
+  any other status clears `error_code` and `blank`, and `error_code` takes any string, for a code a
+  newer server might send. `setRunStatus(id, status, { steps })` does the same first. A final
+  status turns steps still `pending` or `waiting` to `skipped`, and the recorded event carries the
+  steps. `setRunSteps` records no event: on a finished run it is a message that failed later.
+- `automationState.olderServer = true` (or the option, `new FakeMagickVoice({ automations: {
+  olderServer: true } })`) leaves all of these out of every answer and of events recorded from then
+  on, scripted or not: the same test runs against both servers. `reset()` returns it to the option.
+
+```ts
+const a = fake.automationState.addAutomation({
+  source: 'agency_call',
+  inputs: [{ name: 'customer_number', label: "Customer's number", steps: [0] }],
+  steps: [{
+    index: 0, step_id: 's1', kind: 'send', depth: 0, label: null, arm: null, conditional: false,
+    channel: 'whatsapp_personal', template: null, wait_seconds: null, reads: ['customer_number'],
+    connection: { id: 'c1', name: 'Sales phone', address: '+919000000001', status: 'inactive' },
+  }],
+  ready: false,
+  problems: [{ step: 0, code: 'connection_inactive' }],
+});
+const run = await startAfterCall(fake, a.id); // your code, typed MagickVoiceClient
+fake.automationState.setRunStatus(run.id, 'succeeded', {
+  steps: [{ index: 0, status: 'failed', error_code: 'connection_inactive' }],
+});
+```
+
 - A message sent through a fake **with an `Idempotency-Key`** records `message.<status>` on each
   `setMessageStatus` (data: the message as it then is, plus `message_id`; `idempotency_key`:
   the send's key). A

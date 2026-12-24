@@ -3,6 +3,10 @@
 Node.js SDK for the MagickVoice Integrations API (v1). Node 20+, zero runtime dependencies,
 ESM and CommonJS, TypeScript types included.
 
+```bash
+npm install @magick-comms/sdk
+```
+
 ```ts
 import { MagickVoice } from '@magick-comms/sdk';
 
@@ -31,6 +35,6 @@ const me = await mv.me();
 - `@magick-comms/sdk/testing`: `FakeMagickVoice`, `startFakeServer()`, `createFakeHandler()`,
   `FakeMessaging`, `FakeAutomations`, `FakeEventLog`, `signWebhook`, `signedDelivery`.
 
-Docs: [quickstart](../../docs/quickstart.md), [messaging](../../docs/messaging.md),
-[automations and events](../../docs/automations-and-events.md), [errors](../../docs/errors.md),
-[retries and idempotency](../../docs/retries-and-idempotency.md), [testing](../../docs/testing.md).
+Docs: [quickstart](https://github.com/sapieonic/MagickVoice-sdk/blob/main/docs/quickstart.md), [messaging](https://github.com/sapieonic/MagickVoice-sdk/blob/main/docs/messaging.md),
+[automations and events](https://github.com/sapieonic/MagickVoice-sdk/blob/main/docs/automations-and-events.md), [errors](https://github.com/sapieonic/MagickVoice-sdk/blob/main/docs/errors.md),
+[retries and idempotency](https://github.com/sapieonic/MagickVoice-sdk/blob/main/docs/retries-and-idempotency.md), [testing](https://github.com/sapieonic/MagickVoice-sdk/blob/main/docs/testing.md).

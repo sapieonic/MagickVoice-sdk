@@ -49,9 +49,9 @@ Report test counts only from green runs, as printed. Never `--reporter=basic`.
   with `git checkout -- <file>`.
 - The version lives only in `packages/node/package.json`; the build and test configs inject it.
   release-please owns versions and changelogs: never hand-edit them or the manifest.
-- Merging the release PR publishes `@magick-comms/sdk` to npm (`publish-node` in
-  `release-please.yml`; see `README.md`, Releasing). npm's trusted publisher names that file: do not
-  rename it.
+- Merging the release PR publishes `@magick-comms/sdk` to npm (`pack-node` and
+  `publish-node` in `release-please.yml`; see `README.md`, Releasing). npm's trusted publisher names
+  that file: do not rename it.
 - Git: `git add <paths>` only (no `-A`, no stash). Conventional Commits (`feat(node): ...`,
   `fix(node): ...`, `chore: ...`, `ci: ...`).
 - `.npmrc` sets `legacy-peer-deps` because npm 10 crashes resolving vitest 4's optional peers.

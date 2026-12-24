@@ -43,7 +43,7 @@ docs/            user docs
 
 ## Development
 
-npm workspaces, Node 22 for development (`.nvmrc`), CI on Node 20 and 22.
+npm workspaces, Node 22 for development (`.nvmrc`), CI on Node 20, 22 and 24.
 
 ```bash
 npm ci
@@ -63,24 +63,49 @@ Releases are cut by release-please from Conventional Commit titles (`feat(node):
 `fix(node): ...`); the component for `packages/node` is `node` (tags `node-v<version>`). Never
 hand-edit a version, a `CHANGELOG.md` or `.release-please-manifest.json`. Merging the release pull
 request tags the version, creates the GitHub release and publishes `@magick-comms/sdk` to npm
-(the `publish-node` job in `.github/workflows/release-please.yml`). 0.1.0 and 0.2.0 were tagged
-under the old name `@magickvoice/sdk` and never published.
+(the `pack-node` and `publish-node` jobs in `.github/workflows/release-please.yml`). 0.1.0 and 0.2.0
+were tagged under the old name `@magickvoice/sdk` and never published.
+
+GitHub does not run CI on the release pull request by itself, because a workflow's own token opened
+it: press "Approve workflows to run" on it before merging.
 
 0.1.0 was released (`node-v0.1.0`) with `"release-as": "0.1.0"` pinning the first release; the
 pin is removed now, so release-please picks each next version from the commits. Before 1.0
 (`bump-minor-pre-major: true`, `bump-patch-for-minor-pre-major: false`) a `feat` bumps the minor
 (0.1.0 to 0.2.0), a `fix` the patch, and a breaking change (`!` or `BREAKING CHANGE:`) the minor
-too. No `Release-As` footer is needed for 0.2.0.
+too.
 
-The job signs in to npm with the trusted publisher configured for the package, or with the
-`NPM_TOKEN` repository secret when there is none. The first publish needs the token, since a trusted
-publisher can only be added to a package that exists. After it, add a trusted publisher in the
-package's npm settings (GitHub Actions, `sapieonic` / `MagickVoice-sdk`, `release-please.yml`,
-`npm publish` allowed), then delete the secret and revoke the token once a release has gone out
-without it. npm expires a trusted publisher that has not published within 2 days of being added.
+### npm sign-in
 
-If a publish fails, fix the cause and run the `release-please` workflow by hand on the release's
-tag (`node-v<version>`, not `main`): it publishes that tag.
+The publish job signs in as the package's npm
+[trusted publisher](https://docs.npmjs.com/trusted-publishers), so no npm token is stored. A trusted
+publisher can only be added to a package that exists, so the first release needs a one-off setup by
+an owner of the `magick-comms` npm organisation, with 2FA on, when the release pull request is ready
+to merge:
+
+1. Create the package. From an up-to-date `main` (Node 22.22.2+ or 24.15+), after `npm ci`:
+
+   ```bash
+   npx npm@latest login
+   npx npm@latest stage publish --workspace @magick-comms/sdk --provenance=false
+   ```
+
+   For a new package this publishes only a public `0.0.0-stage` placeholder; the real version waits
+   for approval. Do not approve it: reject it on npmjs.com or with `npm stage reject <stage-id>`.
+2. In the package's npm settings add a trusted publisher: GitHub Actions, `sapieonic`,
+   `MagickVoice-sdk`, `release-please.yml`, no environment, with `npm publish` allowed. npm expires
+   it unless it publishes within 2 days.
+3. Merge the release pull request and check that the version is on npm.
+4. In the package's npm settings, under Publishing access, choose "Require two-factor
+   authentication and disallow tokens".
+
+### When a publish fails
+
+- The cause is outside the repository (npm, the trusted publisher): use "Re-run failed jobs" on the
+  run, or run the `release-please` workflow by hand on the release's tag (`node-v<version>`, not
+  `main`).
+- The cause is in the repository: fix it on `main` and cut a new release. A tag always runs its own
+  code and its own copy of the workflow.
 
 npm checks provenance against `repository.url` in `packages/node/package.json`, case included, so
 it must stay `sapieonic/MagickVoice-sdk`.

@@ -1,6 +1,6 @@
 # Testing with the fake
 
-`@magickvoice/sdk/testing` ships two fakes. Neither needs network access or a real key.
+`@magick-comms/sdk/testing` ships two fakes. Neither needs network access or a real key.
 
 ## Breaking changes for tests
 
@@ -21,8 +21,8 @@ Same public methods as `MagickVoice` (both implement `MagickVoiceClient`), so ty
 against the interface and pass the fake in tests:
 
 ```ts
-import type { MagickVoiceClient } from '@magickvoice/sdk';
-import { FakeMagickVoice, FAKE_IDENTITY } from '@magickvoice/sdk/testing';
+import type { MagickVoiceClient } from '@magick-comms/sdk';
+import { FakeMagickVoice, FAKE_IDENTITY } from '@magick-comms/sdk/testing';
 
 const fake = new FakeMagickVoice({ identity: { ...FAKE_IDENTITY, scopes: ['messaging.send'] } });
 fake.failNext('rate_limited', { retryAfter: 3 }).failNext('capability_disabled');
@@ -69,8 +69,8 @@ A small `node:http` server speaking the v1 API, for tests that should exercise t
 (headers, retries, timeouts):
 
 ```ts
-import { MagickVoice } from '@magickvoice/sdk';
-import { FAKE_API_KEY, FAKE_IDENTITY, startFakeServer } from '@magickvoice/sdk/testing';
+import { MagickVoice } from '@magick-comms/sdk';
+import { FAKE_API_KEY, FAKE_IDENTITY, startFakeServer } from '@magick-comms/sdk/testing';
 
 const server = await startFakeServer();             // 127.0.0.1, a free port
 const mv = new MagickVoice(FAKE_API_KEY, { baseUrl: server.url });
@@ -280,7 +280,7 @@ body a framework already parsed onto `req.body` is used as is. The test-only `_t
 are **off** here unless `testRoutes: true` (they are on by default only in `startFakeServer`).
 
 ```ts
-import { createFakeHandler } from '@magickvoice/sdk/testing';
+import { createFakeHandler } from '@magick-comms/sdk/testing';
 
 const magickvoice = createFakeHandler({ basePath: '/magickvoice', apiKeys: [key] });
 http.createServer((req, res) =>
@@ -366,7 +366,7 @@ Signing deliveries for a receiver's tests (written apart from `webhooks.verify`,
 either shows against the other):
 
 ```ts
-import { FAKE_WEBHOOK_SECRET, signedDelivery, signWebhook } from '@magickvoice/sdk/testing';
+import { FAKE_WEBHOOK_SECRET, signedDelivery, signWebhook } from '@magick-comms/sdk/testing';
 
 fake.messaging.setMessageStatus(sent.id, 'delivered');
 const delivery = signedDelivery(fake.eventLog.lastEvent(), FAKE_WEBHOOK_SECRET);

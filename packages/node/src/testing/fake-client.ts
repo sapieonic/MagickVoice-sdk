@@ -13,7 +13,7 @@ import {
   Templates,
   errorForCode,
   webhooks,
-} from '@magickvoice/sdk';
+} from '@magick-comms/sdk';
 import type {
   AnyErrorCode,
   AutomationRunsResource,
@@ -30,7 +30,7 @@ import type {
   TemplatesResource,
   WebhooksResource,
   WithRequestId,
-} from '@magickvoice/sdk';
+} from '@magick-comms/sdk';
 import { FakeAutomations } from './automations.js';
 import type { FakeAutomationsOptions } from './automations.js';
 import { FakeEventLog } from './events.js';

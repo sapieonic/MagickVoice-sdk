@@ -20,7 +20,7 @@ export interface MagickVoiceErrorInit {
  * error carries the names of its class chain under it, and `instanceof` checks those names, so
  * `err instanceof RateLimitError` holds even when `err` came from the other module system.
  */
-const BRAND = Symbol.for('@magickvoice/sdk:error-classes');
+const BRAND = Symbol.for('@magick-comms/sdk:error-classes');
 
 /**
  * Base class of every error the SDK throws for a call (configuration mistakes throw

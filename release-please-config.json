@@ -9,7 +9,7 @@
     "packages/node": {
       "release-type": "node",
       "component": "node",
-      "package-name": "@magickvoice/sdk",
+      "package-name": "@magick-comms/sdk",
       "changelog-path": "CHANGELOG.md"
     }
   }

@@ -30,7 +30,7 @@ export default tseslint.config(
         'error',
         {
           selector:
-            "ImportDeclaration[source.value!=/^(node:|\\.|@magickvoice\\/sdk$)/]",
+            "ImportDeclaration[source.value!=/^(node:|\\.|@magick-comms\\/sdk$)/]",
           message: 'src/ has zero runtime dependencies: import only node: built-ins and relative files.',
         },
       ],

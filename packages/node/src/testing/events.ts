@@ -1,4 +1,4 @@
-import type { ListResponse, MagickVoiceEvent } from '@magickvoice/sdk';
+import type { ListResponse, MagickVoiceEvent } from '@magick-comms/sdk';
 import type { FakeOutcome } from './messaging.js';
 import { decode, encode, invalidFields, isObject, parseLimit, queryProblems } from './shared.js';
 

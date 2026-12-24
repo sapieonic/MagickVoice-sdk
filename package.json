@@ -10,13 +10,13 @@
     "node": ">=20"
   },
   "scripts": {
-    "generate": "npm run generate --workspace @magickvoice/sdk",
-    "check:generated": "npm run check:generated --workspace @magickvoice/sdk",
-    "lint": "npm run lint --workspace @magickvoice/sdk",
-    "typecheck": "npm run typecheck --workspace @magickvoice/sdk",
-    "test": "npm run test --workspace @magickvoice/sdk",
-    "build": "npm run build --workspace @magickvoice/sdk",
-    "check:dist": "npm run check:dist --workspace @magickvoice/sdk",
-    "conformance": "npm run conformance --workspace @magickvoice/sdk"
+    "generate": "npm run generate --workspace @magick-comms/sdk",
+    "check:generated": "npm run check:generated --workspace @magick-comms/sdk",
+    "lint": "npm run lint --workspace @magick-comms/sdk",
+    "typecheck": "npm run typecheck --workspace @magick-comms/sdk",
+    "test": "npm run test --workspace @magick-comms/sdk",
+    "build": "npm run build --workspace @magick-comms/sdk",
+    "check:dist": "npm run check:dist --workspace @magick-comms/sdk",
+    "conformance": "npm run conformance --workspace @magick-comms/sdk"
   }
 }

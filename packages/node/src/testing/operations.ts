@@ -1,4 +1,4 @@
-import type { Me, Scope } from '@magickvoice/sdk';
+import type { Me, Scope } from '@magick-comms/sdk';
 import { validateRunBody } from './automations.js';
 import type { CheckedRunBody, FakeAutomations } from './automations.js';
 import type { FakeEventLog } from './events.js';

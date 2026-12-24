@@ -35,7 +35,7 @@ describe('package.json', () => {
     for (const file of files) {
       const text = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
       for (const [, spec] of text.matchAll(/(?:from|import)\s+'([^']+)'/g)) {
-        expect(spec, `${file}: ${spec}`).toMatch(/^(node:|\.|@magickvoice\/sdk$)/);
+        expect(spec, `${file}: ${spec}`).toMatch(/^(node:|\.|@magick-comms\/sdk$)/);
       }
     }
   });

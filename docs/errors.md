@@ -4,7 +4,7 @@ Every failed call throws a `MagickVoiceError`. Match on the **class** for broad 
 **`code`** for the exact case; codes are stable strings.
 
 ```ts
-import { MagickVoiceError, PermissionDeniedError, RateLimitError } from '@magickvoice/sdk';
+import { MagickVoiceError, PermissionDeniedError, RateLimitError } from '@magick-comms/sdk';
 
 try {
   await mv.me();

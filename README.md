@@ -90,20 +90,22 @@ to merge:
    npx npm@latest stage publish --workspace @magick-comms/sdk --provenance=false
    ```
 
-   For a new package this publishes only a public `0.0.0-stage` placeholder; the real version waits
-   for approval. Do not approve it: reject it on npmjs.com or with `npm stage reject <stage-id>`.
+   For a new package this publishes only a public `0.0.0-stage` placeholder; the staged version
+   waits for approval. Do not approve it.
 2. In the package's npm settings add a trusted publisher: GitHub Actions, `sapieonic`,
    `MagickVoice-sdk`, `release-please.yml`, no environment, with `npm publish` allowed. npm expires
    it unless it publishes within 2 days.
 3. Merge the release pull request and check that the version is on npm.
-4. In the package's npm settings, under Publishing access, choose "Require two-factor
+4. Reject the staged version on npmjs.com, or with `npx npm@latest stage reject <stage-id>` (the id
+   is in `npx npm@latest stage list`).
+5. In the package's npm settings, under Publishing access, choose "Require two-factor
    authentication and disallow tokens".
 
 ### When a publish fails
 
 - The cause is outside the repository (npm, the trusted publisher): use "Re-run failed jobs" on the
-  run, or run the `release-please` workflow by hand on the release's tag (`node-v<version>`, not
-  `main`).
+  run, not "Re-run all jobs", which finds the release already made and publishes nothing. Or run the
+  `release-please` workflow by hand on the release's tag (`node-v<version>`, not `main`).
 - The cause is in the repository: fix it on `main` and cut a new release. A tag always runs its own
   code and its own copy of the workflow.
 

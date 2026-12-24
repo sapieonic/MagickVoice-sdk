@@ -9,10 +9,6 @@ on:
 
 permissions: {}
 
-concurrency:
-  group: release-${{ github.ref }}
-  cancel-in-progress: false
-
 jobs:
   release-please:
     if: github.event_name == 'push'
@@ -94,6 +90,7 @@ jobs:
           name: node-package
           path: ${{ runner.temp }}/package/*.tgz
           if-no-files-found: error
+          overwrite: true # a re-run of this job uploads the same name again
 
   # Signs in as the package's npm trusted publisher (OIDC): there is no npm token to store.
   publish-node:
@@ -114,3 +111,7 @@ jobs:
           name: node-package
       - name: Publish
         run: npm publish ./*.tgz
+        env:
+          # setup-node sets a fake token, which npm would try when the OIDC sign-in is refused.
+          # Empty, npm stops with ENEEDAUTH instead.
+          NODE_AUTH_TOKEN: ''

@@ -1,5 +1,16 @@
 # Changelog
 
+## [0.3.0](https://github.com/sapieonic/MagickVoice-sdk/compare/node-v0.2.0...node-v0.3.0) (2026-12-24)
+
+
+### ⚠ BREAKING CHANGES
+
+* **node:** the package is `@magick-comms/sdk` (was `@magickvoice/sdk`, never published to npm); update imports, `/testing` included.
+
+### Features
+
+* **node:** rename to @magick-comms/sdk and publish it to npm on release ([#6](https://github.com/sapieonic/MagickVoice-sdk/issues/6)) ([251c1d9](https://github.com/sapieonic/MagickVoice-sdk/commit/251c1d9fc26859d1ca743a758c445556938b6ca6))
+
 ## [0.2.0](https://github.com/sapieonic/MagickVoice-sdk/compare/node-v0.1.0...node-v0.2.0) (2026-12-01)
 
 

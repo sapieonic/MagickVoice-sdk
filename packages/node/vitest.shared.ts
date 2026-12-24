@@ -9,6 +9,6 @@ const pkg = JSON.parse(readFileSync(new URL('./package.json', import.meta.url), 
 export const shared = {
   define: { __SDK_VERSION__: JSON.stringify(pkg.version) },
   resolve: {
-    alias: { '@magickvoice/sdk': fileURLToPath(new URL('./src/index.ts', import.meta.url)) },
+    alias: { '@magick-comms/sdk': fileURLToPath(new URL('./src/index.ts', import.meta.url)) },
   },
 };

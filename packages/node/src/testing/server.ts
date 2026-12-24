@@ -1,8 +1,8 @@
 import { createServer } from 'node:http';
 import type { IncomingMessage, Server, ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { ERROR_CODES, isKnownErrorCode } from '@magickvoice/sdk';
-import type { AnyErrorCode, Me } from '@magickvoice/sdk';
+import { ERROR_CODES, isKnownErrorCode } from '@magick-comms/sdk';
+import type { AnyErrorCode, Me } from '@magick-comms/sdk';
 import {
   FakeIdempotencyStore,
   IDEMPOTENCY_IN_FLIGHT_MESSAGE,

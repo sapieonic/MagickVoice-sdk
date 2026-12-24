@@ -3,7 +3,7 @@
 Node 20 or later. The package has no runtime dependencies.
 
 ```bash
-npm install @magickvoice/sdk
+npm install @magick-comms/sdk
 ```
 
 Create an integration in MagickVoice (Settings, Integrations); it shows the API key **once**. Keep
@@ -14,8 +14,8 @@ export MAGICKVOICE_API_KEY=mvk_live_...
 ```
 
 ```ts
-import { MagickVoice } from '@magickvoice/sdk';            // ESM
-// const { MagickVoice } = require('@magickvoice/sdk');    // CommonJS
+import { MagickVoice } from '@magick-comms/sdk';            // ESM
+// const { MagickVoice } = require('@magick-comms/sdk');    // CommonJS
 
 const mv = new MagickVoice(process.env.MAGICKVOICE_API_KEY);
 

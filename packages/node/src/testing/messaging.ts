@@ -10,7 +10,7 @@ import type {
   MessageStatus,
   SendMessageValidationReason,
   Template,
-} from '@magickvoice/sdk';
+} from '@magick-comms/sdk';
 
 /** Freezes `value` and everything in it (the fakes' fixtures). */
 export function deepFreeze<T>(value: T): T {

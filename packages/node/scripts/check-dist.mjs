@@ -7,10 +7,10 @@ import { createRequire } from 'node:module';
 const pkg = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
 const require = createRequire(import.meta.url);
 
-const esm = await import('@magickvoice/sdk');
-const esmTesting = await import('@magickvoice/sdk/testing');
-const cjs = require('@magickvoice/sdk');
-const cjsTesting = require('@magickvoice/sdk/testing');
+const esm = await import('@magick-comms/sdk');
+const esmTesting = await import('@magick-comms/sdk/testing');
+const cjs = require('@magick-comms/sdk');
+const cjsTesting = require('@magick-comms/sdk/testing');
 
 let checks = 0;
 for (const [label, sdk, testing] of [

@@ -13,7 +13,12 @@ describe('package.json', () => {
   it('publishes publicly with provenance, from a repository npm can check it against', () => {
     const p = pkg as Record<string, unknown>;
     expect(p.publishConfig).toEqual({ access: 'public', provenance: true });
-    expect(p.repository).toMatchObject({ type: 'git', directory: 'packages/node' });
+    // npm compares the URL with the GitHub repository's, case included.
+    expect(p.repository).toEqual({
+      type: 'git',
+      url: 'git+https://github.com/sapieonic/MagickVoice-sdk.git',
+      directory: 'packages/node',
+    });
   });
 
   it('exports ESM, CJS and types for both entries', () => {
@@ -35,7 +40,7 @@ describe('package.json', () => {
     for (const file of files) {
       const text = readFileSync(new URL(`../src/${file}`, import.meta.url), 'utf8');
       for (const [, spec] of text.matchAll(/(?:from|import)\s+'([^']+)'/g)) {
-        expect(spec, `${file}: ${spec}`).toMatch(/^(node:|\.|@magickvoice\/sdk$)/);
+        expect(spec, `${file}: ${spec}`).toMatch(/^(node:|\.|@magick-comms\/sdk$)/);
       }
     }
   });

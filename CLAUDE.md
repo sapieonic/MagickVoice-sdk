@@ -1,7 +1,7 @@
 # CLAUDE.md
 
 Guide for agents working in this repo: MagickVoice SDKs. Node.js now (`packages/node`,
-`@magickvoice/sdk`); Python later (`packages/python`, not started). Start with `README.md`.
+`@magick-comms/sdk`); Python later (`packages/python`, not started). Start with `README.md`.
 
 ## Layout
 
@@ -13,7 +13,7 @@ Guide for agents working in this repo: MagickVoice SDKs. Node.js now (`packages/
   templates, messages, automations, automation runs, events), `webhooks.ts` (`webhooks.verify`),
   `errors.ts` (classes, the code table, response mapping), `retry.ts` (backoff, Retry-After),
   `pagination.ts`, `types.ts` (wraps `generated/v1.ts`), `internal.ts`, `testing/` (the
-  `@magickvoice/sdk/testing` subpath: `FakeMagickVoice`, fake server, `messaging.ts`,
+  `@magick-comms/sdk/testing` subpath: `FakeMagickVoice`, fake server, `messaging.ts`,
   `automations.ts` and `events.ts` the state both fakes answer from, `webhooks.ts` the signer).
 - `conformance/`: language-neutral cases (`cases/*.json`, `case.schema.json`, `README.md`).
 - `docs/`: user docs. Keep them in step with behaviour changes.
@@ -30,8 +30,8 @@ Report test counts only from green runs, as printed. Never `--reporter=basic`.
 
 ## Rules
 
-- **Zero runtime dependencies** in `@magickvoice/sdk`: global `fetch`, `node:` built-ins only.
-  `src/` imports only `node:*`, relative files and `@magickvoice/sdk` (the testing entry imports
+- **Zero runtime dependencies** in `@magick-comms/sdk`: global `fetch`, `node:` built-ins only.
+  `src/` imports only `node:*`, relative files and `@magick-comms/sdk` (the testing entry imports
   the main entry by name so both share one copy of the error classes; the build keeps it
   external). Lint and `test/package.test.ts` enforce this.
 - **Conformance is the parity contract.** A behaviour change (error mapping, retry rule, header)
@@ -49,6 +49,9 @@ Report test counts only from green runs, as printed. Never `--reporter=basic`.
   with `git checkout -- <file>`.
 - The version lives only in `packages/node/package.json`; the build and test configs inject it.
   release-please owns versions and changelogs: never hand-edit them or the manifest.
+- Merging the release PR publishes `@magick-comms/sdk` to npm (`pack-node` and
+  `publish-node` in `release-please.yml`; see `README.md`, Releasing). npm's trusted publisher names
+  that file: do not rename it.
 - Git: `git add <paths>` only (no `-A`, no stash). Conventional Commits (`feat(node): ...`,
   `fix(node): ...`, `chore: ...`, `ci: ...`).
 - `.npmrc` sets `legacy-peer-deps` because npm 10 crashes resolving vitest 4's optional peers.

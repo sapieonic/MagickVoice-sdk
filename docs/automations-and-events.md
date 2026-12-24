@@ -74,7 +74,7 @@ event types; the SDK hands them over as `UnknownEvent` rather than refusing them
 ignore what you do not handle. Narrow with the guards:
 
 ```ts
-import { isAutomationRunFinishedEvent, isMessageEvent } from '@magickvoice/sdk';
+import { isAutomationRunFinishedEvent, isMessageEvent } from '@magick-comms/sdk';
 
 if (isMessageEvent(event)) markMessage(event.idempotency_key, event.data.status);
 else if (isAutomationRunFinishedEvent(event)) finishRun(event.idempotency_key, event.data.status);
@@ -118,7 +118,7 @@ Verify it with the body **exactly as received**, before parsing it:
 
 ```ts
 import express from 'express';
-import { WebhookSignatureError, webhooks } from '@magickvoice/sdk';
+import { WebhookSignatureError, webhooks } from '@magick-comms/sdk';
 
 app.post('/webhooks/magickvoice', express.raw({ type: 'application/json' }), (req, res) => {
   let event;

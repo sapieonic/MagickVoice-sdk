@@ -5,7 +5,7 @@ import type {
   AutomationRunErrorCode,
   AutomationRunStatus,
   ListResponse,
-} from '@magickvoice/sdk';
+} from '@magick-comms/sdk';
 import { FakeEventLog } from './events.js';
 import { deepFreeze } from './messaging.js';
 import type { FakeOutcome, FakeRefusal } from './messaging.js';

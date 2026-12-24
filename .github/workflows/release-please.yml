@@ -1,20 +1,117 @@
 name: release-please
 
+# npm trusted publishing is configured against this file's name: rename it there too.
 on:
   push:
     branches: [main]
+  # Publishes an existing release: run it on the release's tag (`node-v<version>`), not a branch.
+  workflow_dispatch:
 
-permissions:
-  contents: write
-  pull-requests: write
+permissions: {}
 
 jobs:
   release-please:
+    if: github.event_name == 'push'
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
+      pull-requests: write
+    outputs:
+      node_released: ${{ steps.release.outputs['packages/node--release_created'] }}
+      node_tag: ${{ steps.release.outputs['packages/node--tag_name'] }}
     steps:
-      # Opens and updates the release PR from Conventional Commits. Publishing to npm is not
-      # wired yet (phase 1: no publish).
-      - uses: googleapis/release-please-action@v4
+      # Opens and updates the release PR from Conventional Commits, and on its merge creates the
+      # tag and GitHub release.
+      - uses: googleapis/release-please-action@5c625bfb5d1ff62eadeeb3772007f7f66fdcf071 # v4.4.1
+        id: release
         with:
           config-file: release-please-config.json
           manifest-file: .release-please-manifest.json
+
+  # Publishing is in this workflow, not one triggered by the release: a release made with
+  # GITHUB_TOKEN starts no other workflow. This job runs the dependencies' code, so it has no
+  # right to publish.
+  pack-node:
+    name: Check and pack @magick-comms/sdk
+    needs: release-please
+    # `!cancelled()`: on a manual run release-please is skipped, which would skip this job too.
+    if: >-
+      !cancelled() && (needs.release-please.outputs.node_released == 'true' ||
+      (github.event_name == 'workflow_dispatch' && startsWith(github.ref, 'refs/tags/node-v')))
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
+      # No dependency cache in a release build.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+      # release-please tags the release PR's merge commit, which is not this run's commit when an
+      # earlier run failed or was overtaken. npm's provenance names this run's commit.
+      - name: This commit is the tagged release
+        env:
+          TAG: ${{ needs.release-please.outputs.node_tag || github.ref_name }}
+        run: |
+          git fetch --quiet --depth=1 origin "refs/tags/$TAG"
+          tagged="$(git rev-parse 'FETCH_HEAD^{commit}')"
+          if [ "$tagged" != "$(git rev-parse HEAD)" ]; then
+            echo "::error::$TAG is $tagged, not this run's commit: run this workflow by hand on the tag $TAG"
+            exit 1
+          fi
+          version="$(node -p 'require("./packages/node/package.json").version')"
+          if [ "$TAG" != "node-v$version" ]; then
+            echo "::error::tag $TAG does not match package.json version $version"
+            exit 1
+          fi
+      - name: Install
+        run: npm ci
+      - name: Lint
+        run: npm run lint
+      - name: Typecheck
+        run: npm run typecheck
+      - name: Generated types match the spec
+        run: npm run check:generated
+      - name: Test
+        run: npm test
+      - name: Build
+        run: npm run build
+      - name: Built package loads (ESM and CJS)
+        run: npm run check:dist
+      - name: Conformance
+        run: npm run conformance
+      # --ignore-scripts skips prepack, so the build packed is the one just checked.
+      - name: Pack
+        run: |
+          mkdir "$RUNNER_TEMP/package"
+          npm pack --ignore-scripts --workspace @magick-comms/sdk --pack-destination "$RUNNER_TEMP/package"
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
+          name: node-package
+          path: ${{ runner.temp }}/package/*.tgz
+          if-no-files-found: error
+          overwrite: true # a re-run of this job uploads the same name again
+
+  # Signs in as the package's npm trusted publisher (OIDC): there is no npm token to store.
+  publish-node:
+    name: Publish @magick-comms/sdk to npm
+    needs: pack-node
+    if: ${{ !cancelled() && needs.pack-node.result == 'success' }}
+    runs-on: ubuntu-latest
+    permissions:
+      id-token: write # trusted publishing and provenance
+    steps:
+      # Node 24 ships npm 11; trusted publishing needs 11.5.1 or later.
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: node-package
+      - name: Publish
+        run: npm publish ./*.tgz
+        env:
+          # setup-node sets a fake token, which npm would try when the OIDC sign-in is refused.
+          # Empty, npm stops with ENEEDAUTH instead.
+          NODE_AUTH_TOKEN: ''

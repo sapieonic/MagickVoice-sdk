@@ -1,6 +1,6 @@
 // Helpers the fakes' state shares (messaging, automations, runs, events). Not exported from the package.
 // The testing entry imports only the package's public entry, so these are its own (not `internal.ts`).
-import type { ErrorCode } from '@magickvoice/sdk';
+import type { ErrorCode } from '@magick-comms/sdk';
 import type { FakeRefusal } from './messaging.js';
 
 export function isObject(value: unknown): value is Record<string, unknown> {

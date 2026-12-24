@@ -17,7 +17,7 @@
     "resolveJsonModule": true,
     "noEmit": true,
     "paths": {
-      "@magickvoice/sdk": ["./src/index.ts"]
+      "@magick-comms/sdk": ["./src/index.ts"]
     }
   },
   "include": ["src", "test", "scripts", "*.ts"]

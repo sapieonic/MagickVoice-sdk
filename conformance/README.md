@@ -52,7 +52,7 @@ behaviour change in one SDK lands with a case here, and every SDK passes it befo
 
 A runner in any language:
 
-1. Starts the fake server once (`startFakeServer()` from `@magickvoice/sdk/testing`, or a port
+1. Starts the fake server once (`startFakeServer()` from `@magick-comms/sdk/testing`, or a port
    of it) accepting the key `mvk_live_0123456789abcdef0123456789abcdef01234567`, with its clock
    fixed at `2026-01-02T00:00:00.000Z` (`now`), so the timestamps it writes are exact. The clock
    also times the idempotency window (24 h); it starts each case at that instant and moves only

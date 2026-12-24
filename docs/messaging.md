@@ -5,7 +5,7 @@ with `messaging.read` (lists and reads) and `messaging.send` (sends), and the ac
 `messaging.whatsapp` capability.
 
 ```ts
-import { MagickVoice, ValidationError } from '@magickvoice/sdk';
+import { MagickVoice, ValidationError } from '@magick-comms/sdk';
 
 const mv = new MagickVoice(process.env.MAGICKVOICE_API_KEY);
 ```

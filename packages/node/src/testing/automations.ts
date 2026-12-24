@@ -4,6 +4,8 @@ import type {
   AutomationRunError,
   AutomationRunErrorCode,
   AutomationRunStatus,
+  AutomationRunStep,
+  AutomationRunStepErrorCode,
   ListResponse,
 } from '@magick-comms/sdk';
 import { FakeEventLog } from './events.js';
@@ -76,6 +78,23 @@ export interface FakeAutomationsOptions {
   now?: () => Date;
   /** Where `automation_run.finished` is recorded. Default: a log of its own. */
   events?: FakeEventLog;
+  /** Answer as a server from before `source` and `steps`: see `FakeAutomations.olderServer`. Default false. */
+  olderServer?: boolean;
+}
+
+/**
+ * One step of a run to change (`setRunSteps`): its `index`, and the fields to set. `error_code`
+ * takes any string, so a test can script a code a newer API might send.
+ */
+export type RunStepChange = Partial<Omit<AutomationRunStep, 'index' | 'error_code'>> & {
+  index: number;
+  error_code?: AutomationRunStepErrorCode | (string & {}) | null;
+};
+
+/** Options of `setRunSteps`. */
+export interface RunStepsOptions {
+  /** When the current wait ends; null when the run is not waiting. Left out: unchanged (null at first). */
+  waitingUntil?: Date | string | null;
 }
 
 /** Options of `setRunStatus`. */
@@ -84,6 +103,8 @@ export interface RunStatusChange {
   error?: AutomationRunError | AutomationRunErrorCode;
   /** When it happened. Default: the fake's clock. */
   at?: Date | string;
+  /** Steps to change first, as `setRunSteps` does: what became of them before the run moved. */
+  steps?: RunStepChange[];
 }
 
 /** What a run's start knows about the request (the fakes pass it). */
@@ -102,6 +123,66 @@ export interface FakeRunContext {
 function asServed(automation: Automation): Automation {
   if (Array.isArray(automation.event_names) && automation.event_names.length === 0) automation.event_names = null;
   return automation;
+}
+
+/** What only `GET /automations/{id}` serves; the list never does. */
+const DETAIL_FIELDS = ['inputs', 'steps', 'ready', 'problems'] as const;
+/** What a server from before these fields never sends. */
+const NEW_AUTOMATION_FIELDS = ['source', ...DETAIL_FIELDS] as const;
+const NEW_RUN_FIELDS = ['steps', 'waiting_until'] as const;
+
+/** A copy of `value` without `fields`, nor any field set to undefined (JSON would not carry it). */
+function without<T extends object>(value: T, fields: readonly (keyof T)[]): T {
+  const entries = Object.entries(value).filter(([k, v]) => v !== undefined && !fields.includes(k as keyof T));
+  return structuredClone(Object.fromEntries(entries)) as T;
+}
+
+/** A described automation's run starts with one `pending` entry per `send` or `webhook` step. */
+function pendingSteps(automation: Automation): AutomationRunStep[] | undefined {
+  return automation.steps?.flatMap((s) =>
+    s.kind === 'send' || s.kind === 'webhook'
+      ? [
+          {
+            ...newRunStep(s.index),
+            step_id: s.step_id,
+            kind: s.kind,
+            channel: s.channel,
+            connection_name: s.connection?.name || null,
+            template_name: s.template?.name ?? null,
+          },
+        ]
+      : [],
+  );
+}
+
+function newRunStep(index: number): AutomationRunStep {
+  return {
+    index,
+    step_id: null,
+    kind: 'send',
+    channel: null,
+    status: 'pending',
+    error_code: null,
+    blank: null,
+    connection_name: null,
+    template_name: null,
+  };
+}
+
+/** `steps` with `changes` made to the entries they name; an index not there yet is added in order. */
+function changeSteps(steps: readonly AutomationRunStep[], changes: readonly RunStepChange[]): AutomationRunStep[] {
+  const byIndex = new Map(steps.map((s) => [s.index, s]));
+  for (const change of changes) {
+    if (!Number.isInteger(change.index) || change.index < 0) {
+      throw new RangeError(`A step's index is a whole number from 0, not ${String(change.index)}.`);
+    }
+    const step = { ...(byIndex.get(change.index) ?? newRunStep(change.index)), ...without(change, []) } as AutomationRunStep;
+    if (step.status === 'failed') step.error_code ??= 'step_failed';
+    else if (change.error_code != null || change.blank != null) throw new RangeError('An error_code or a blank goes only with status failed.');
+    else Object.assign(step, { error_code: null, blank: null });
+    byIndex.set(change.index, step);
+  }
+  return [...byIndex.values()].sort((a, b) => a.index - b.index);
 }
 
 /** What a read of automations or runs knows about the request (the fakes pass it). */
@@ -156,11 +237,23 @@ export function validateRunBody(body: unknown): FakeRefusal | null {
  * `automations` capability (403 `capability_disabled`), `active` (422 `validation_failed`,
  * `details.reason` `automation_paused`); accepted, it is `queued`. Tests move it with
  * `setRunStatus`. Every read returns a copy.
+ *
+ * `source`, `inputs`, `steps`, `ready` and `problems` are served as scripted (`addAutomation`,
+ * `updateAutomation`): `source` by the list and the get, the rest by the get alone, as at the API.
+ * An automation scripted without them, as every fixture is, is what an older server sends. A run of
+ * an automation with `steps` has `steps` too (`setRunSteps`), and so has its finished event.
  */
 export class FakeAutomations {
   readonly #initial: Automation[];
   readonly #now: () => Date;
   readonly events: FakeEventLog;
+  /**
+   * True: the fake answers as a server from before `source`, `inputs`, `steps`, `ready`, `problems`
+   * and a run's `steps` and `waiting_until`: none of them is served, nor put in the event of a run
+   * that finishes, even where scripted. `automations`, `runs` and `getRun` still show them.
+   */
+  olderServer: boolean;
+  readonly #startsOlder: boolean;
   #automations: Automation[] = [];
   /**
    * automation id -> when it was created (ISO). The API pages on the IMMUTABLE `created_at`, which
@@ -186,16 +279,19 @@ export class FakeAutomations {
   constructor(options: FakeAutomationsOptions = {}) {
     this.#initial = structuredClone(options.automations ?? (FAKE_AUTOMATIONS as Automation[])).map(asServed);
     this.#now = options.now ?? (() => new Date());
+    this.#startsOlder = options.olderServer ?? false;
+    this.olderServer = this.#startsOlder;
     this.#ownsEvents = options.events === undefined;
     this.events = options.events ?? new FakeEventLog({ now: this.#now });
     this.reset();
   }
 
   /**
-   * Back to the automations it was built with, no runs, ids restarting. Empties `events` only when
+   * Back to the automations (and `olderServer`) it was built with, no runs, ids restarting. Empties `events` only when
    * it is this instance's own log (a log passed in is the owner's to reset).
    */
   reset(): this {
+    this.olderServer = this.#startsOlder;
     this.#automations = structuredClone(this.#initial);
     this.#createdAt.clear();
     for (const a of this.#automations) this.#createdAt.set(a.id, a.updated_at);
@@ -264,15 +360,32 @@ export class FakeAutomations {
   }
 
   /**
+   * Changes a run's steps, in any status: each entry names a step by `index` and the fields to set
+   * (a step not there yet is added as a `pending` send step); the others stay. `failed` without an
+   * `error_code` is `step_failed`, and any other status clears `error_code` and `blank`. Records no
+   * event, so on a finished run it is a message that failed later: `automationRuns.get` shows it,
+   * the event already recorded does not.
+   */
+  setRunSteps(id: string, steps: RunStepChange[], options: RunStepsOptions = {}): AutomationRun {
+    const run = this.#findRun(id);
+    const until = options.waitingUntil === undefined ? run.waiting_until ?? null : options.waitingUntil;
+    if (until !== null && FINAL.includes(run.status)) throw new RangeError(`A ${run.status} run is not waiting.`);
+    const waitingUntil = until === null ? null : new Date(until).toISOString();
+    run.steps = changeSteps(run.steps ?? [], steps);
+    run.waiting_until = waitingUntil;
+    return structuredClone(run);
+  }
+
+  /**
    * Moves a run on: `queued` -> `running` -> `succeeded`, `failed` or `cancelled` (a step may be
    * skipped). A final status sets `finished_at` (and on `failed` / `cancelled` an `error`) and
    * records `automation_run.finished` (data: `id`, `automation_id`, `status`, `error`,
-   * `finished_at`, `event_name`) with the run's `Idempotency-Key`. A final run never moves again:
-   * that throws.
+   * `finished_at`, `event_name`, and the run's `steps` and `waiting_until` when it has steps) with
+   * the run's `Idempotency-Key`. Its steps still `pending` or `waiting` are then `skipped`. A final
+   * run never moves again: that throws.
    */
   setRunStatus(id: string, status: AutomationRunStatus, change: RunStatusChange = {}): AutomationRun {
-    const run = this.#runs.find((r) => r.id === id);
-    if (run === undefined) throw new RangeError(`The fake has no automation run ${id}.`);
+    const run = this.#findRun(id);
     if (!RUN_STATUSES.includes(status)) throw new RangeError(`Unknown run status ${String(status)}.`);
     if (FINAL.includes(run.status)) throw new RangeError(`A ${run.status} run cannot move to ${status}.`);
     if (status === 'queued' || (status === 'running' && run.status === 'running')) {
@@ -281,6 +394,7 @@ export class FakeAutomations {
     if (change.error !== undefined && status !== 'failed' && status !== 'cancelled') {
       throw new RangeError('An error goes only with status failed or cancelled.');
     }
+    if (change.steps !== undefined) this.setRunSteps(id, change.steps);
     run.status = status;
     if (FINAL.includes(status)) {
       const at = change.at === undefined ? this.#now().toISOString() : new Date(change.at).toISOString();
@@ -290,6 +404,11 @@ export class FakeAutomations {
         throw new RangeError(`Unknown run error code ${String(typeof error === 'string' ? error : error.code)}.`);
       }
       run.error = error === undefined ? null : typeof error === 'string' ? { code: error, message: RUN_ERROR_MESSAGES[error] } : error;
+      if (run.steps !== undefined) {
+        run.steps = run.steps.map((s) => (s.status === 'pending' || s.status === 'waiting' ? { ...s, status: 'skipped' } : s));
+        run.waiting_until = null;
+      }
+      const { steps, waiting_until } = this.#servedRun(run);
       this.events.record(
         'automation_run.finished',
         {
@@ -299,6 +418,7 @@ export class FakeAutomations {
           error: run.error,
           finished_at: at,
           event_name: this.#eventNames.get(run.id) ?? null,
+          ...(steps === undefined ? {} : { steps, waiting_until }),
         },
         this.#keys.get(run.id) ?? null,
         at,
@@ -329,7 +449,11 @@ export class FakeAutomations {
     const page = keysetPage(this.#automations, (a) => microsTimestamp(this.#createdAt.get(a.id)!), after, limit);
     return {
       ok: true,
-      value: { data: structuredClone(page.served), next_cursor: page.nextCursor, has_more: page.hasMore },
+      value: {
+        data: page.served.map((a) => without(a, this.olderServer ? NEW_AUTOMATION_FIELDS : DETAIL_FIELDS)),
+        next_cursor: page.nextCursor,
+        has_more: page.hasMore,
+      },
     };
   }
 
@@ -337,7 +461,8 @@ export class FakeAutomations {
     const off = capabilityOff(context);
     if (off) return off;
     const automation = this.#automations.find((a) => a.id === id);
-    return automation ? { ok: true, value: structuredClone(automation) } : refuse(404, 'not_found', 'No such automation.');
+    if (automation === undefined) return refuse(404, 'not_found', 'No such automation.');
+    return { ok: true, value: without(automation, this.olderServer ? NEW_AUTOMATION_FIELDS : []) };
   }
 
   getAutomationRun(id: string, context: FakeReadContext = {}): FakeOutcome<AutomationRun> {
@@ -346,7 +471,7 @@ export class FakeAutomations {
     const run = this.#runs.find((r) => r.id === id);
     // As the API: a run is the integration's that started it; another integration's is 404.
     const mine = run !== undefined && this.#runIntegrations.get(run.id) === context.integrationId;
-    return run && mine ? { ok: true, value: structuredClone(run) } : refuse(404, 'not_found', 'No such automation run.');
+    return run && mine ? { ok: true, value: this.#servedRun(run) } : refuse(404, 'not_found', 'No such automation run.');
   }
 
   /** `POST /automations/{id}/runs` for a body `validateRunBody` passed. */
@@ -361,9 +486,10 @@ export class FakeAutomations {
       });
     }
     const bound = context.sendKey === undefined ? undefined : this.#bindings.get(context.sendKey);
-    if (bound !== undefined) return { ok: true, value: structuredClone(bound), replayed: true };
+    if (bound !== undefined) return { ok: true, value: this.#servedRun(bound), replayed: true };
     let n = ++this.#runIds;
     while (this.#runs.some((r) => r.id === uuidFor('b0000000', n))) n = ++this.#runIds;
+    const steps = pendingSteps(automation);
     const run: AutomationRun = {
       id: uuidFor('b0000000', n),
       automation_id: automation.id,
@@ -371,6 +497,7 @@ export class FakeAutomations {
       error: null,
       created_at: this.#now().toISOString(),
       finished_at: null,
+      ...(steps === undefined ? {} : { steps, waiting_until: null }),
     };
     this.#runs.push(run);
     if (context.idempotencyKey !== undefined) this.#keys.set(run.id, context.idempotencyKey);
@@ -381,9 +508,19 @@ export class FakeAutomations {
     // and ends at once, cancelled with event_not_accepted (still a 202).
     const names = automation.event_names;
     if (names !== null && !names.includes(body.event_name)) {
-      return { ok: true, value: this.setRunStatus(run.id, 'cancelled', { error: 'event_not_accepted' }) };
+      this.setRunStatus(run.id, 'cancelled', { error: 'event_not_accepted' });
     }
-    return { ok: true, value: structuredClone(run) };
+    return { ok: true, value: this.#servedRun(run) };
+  }
+
+  #servedRun(run: AutomationRun): AutomationRun {
+    return without(run, this.olderServer ? NEW_RUN_FIELDS : []);
+  }
+
+  #findRun(id: string): AutomationRun {
+    const run = this.#runs.find((r) => r.id === id);
+    if (run === undefined) throw new RangeError(`The fake has no automation run ${id}.`);
+    return run;
   }
 
   #find(id: string): Automation {

@@ -54,6 +54,28 @@ export type ListMessagesParams = Query<'listMessages'>;
 export type Automation = Schemas['Automation'];
 /** `active` (can be run), `paused` or `draft` (a run is 422 `automation_paused`). */
 export type AutomationStatus = Automation['status'];
+/**
+ * `agency_call` (made to run after a Magick Agency call) or `custom`. An older server sends none of
+ * `source`, `inputs`, `steps`, `ready` and `problems`; the list sends only `source`.
+ */
+export type AutomationSource = NonNullable<Automation['source']>;
+/** One detail an automation reads as `variables.<name>`, and the steps that read it. */
+export type AutomationInput = Schemas['AutomationInput'];
+/** One step of an automation, in walk order. */
+export type AutomationStep = Schemas['AutomationStep'];
+export type AutomationStepKind = AutomationStep['kind'];
+/** What a `send` step sends on. */
+export type AutomationStepChannel = NonNullable<AutomationStep['channel']>;
+/** The sender of a `send` step. */
+export type AutomationStepConnection = NonNullable<AutomationStep['connection']>;
+export type AutomationStepConnectionStatus = AutomationStepConnection['status'];
+/** The template a `send` step uses. */
+export type AutomationStepTemplate = NonNullable<AutomationStep['template']>;
+export type AutomationStepTemplateStatus = AutomationStepTemplate['status'];
+/** One thing to put right before an automation can send. */
+export type AutomationProblem = Schemas['AutomationProblem'];
+/** The codes the spec lists. A newer API may send others: treat one you do not know as a general problem. */
+export type AutomationProblemCode = AutomationProblem['code'];
 /** One run of an automation. */
 export type AutomationRun = Schemas['AutomationRun'];
 /** `queued` -> `running` -> `succeeded`, `failed` or `cancelled` (the last three are final). */
@@ -61,6 +83,11 @@ export type AutomationRunStatus = AutomationRun['status'];
 /** Why a run failed or was cancelled. Branch on `code`, never on `message`. */
 export type AutomationRunError = NonNullable<AutomationRun['error']>;
 export type AutomationRunErrorCode = AutomationRunError['code'];
+/** What became of one `send` or `webhook` step of a run. An older server sends no `steps`. */
+export type AutomationRunStep = Schemas['AutomationRunStep'];
+export type AutomationRunStepStatus = AutomationRunStep['status'];
+/** The codes the spec lists. A newer API may send others: treat one you do not know as `step_failed`. */
+export type AutomationRunStepErrorCode = NonNullable<AutomationRunStep['error_code']>;
 type RunAutomationRequest = Schemas['RunAutomationRequest'];
 /** The body of `automations.run`: `event_name`, and optionally `variables` and `data` (default `{}`). */
 export type RunAutomationParams = Omit<RunAutomationRequest, 'variables' | 'data'> &
@@ -83,8 +110,12 @@ export type MessageEvent = EventEnvelope & { type: MessageEventType; version: 1;
 export type AutomationRunFinishedEvent = EventEnvelope & {
   type: 'automation_run.finished';
   version: 1;
-  /** `error` is always present: null on `succeeded`, as on the run itself. */
-  data: Pick<AutomationRun, 'id' | 'automation_id' | 'error'> & {
+  /**
+   * `error` is always present: null on `succeeded`, as on the run itself. `steps` and
+   * `waiting_until` are the run's when it finished (an older server sends neither); a message that
+   * fails later shows only on `automationRuns.get`.
+   */
+  data: Pick<AutomationRun, 'id' | 'automation_id' | 'error' | 'steps' | 'waiting_until'> & {
     status: Extract<AutomationRunStatus, 'succeeded' | 'failed' | 'cancelled'>;
     finished_at: string;
     /** The `event_name` the run was started with. */

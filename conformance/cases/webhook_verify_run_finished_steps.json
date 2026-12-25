@@ -1,0 +1,74 @@
+{
+  "name": "webhook_verify_run_finished_steps",
+  "description": "A signed automation_run.finished with steps (one of them with a code this SDK does not know) verifies to the event exactly as sent.",
+  "request": {
+    "method": "verify_webhook",
+    "webhook": {
+      "raw_body": "{\"id\":\"evt_fake_000001\",\"type\":\"automation_run.finished\",\"version\":1,\"occurred_at\":\"2026-01-02T00:00:00.000Z\",\"account_id\":\"acc_fake_0001\",\"idempotency_key\":\"run_42\",\"data\":{\"id\":\"b0000000-0000-4000-8000-000000000001\",\"automation_id\":\"a0000000-0000-4000-8000-000001000001\",\"status\":\"succeeded\",\"error\":null,\"finished_at\":\"2026-01-02T00:00:00.000Z\",\"event_name\":\"call.finished\",\"steps\":[{\"index\":0,\"step_id\":\"s_whatsapp\",\"kind\":\"send\",\"channel\":\"whatsapp_personal\",\"status\":\"failed\",\"error_code\":\"sender_quarantined\",\"blank\":null,\"connection_name\":\"Sales phone\",\"template_name\":null,\"attempts\":2},{\"index\":3,\"step_id\":\"s_email\",\"kind\":\"send\",\"channel\":\"email\",\"status\":\"failed\",\"error_code\":\"unfilled_blank\",\"blank\":\"customer_email\",\"connection_name\":\"Billing\",\"template_name\":\"Payment link\"},{\"index\":4,\"step_id\":\"s_hook\",\"kind\":\"webhook\",\"channel\":null,\"status\":\"skipped\",\"error_code\":null,\"blank\":null,\"connection_name\":null,\"template_name\":null}],\"waiting_until\":null}}",
+      "headers": {
+        "x-magick-timestamp": "1767312000",
+        "x-magick-signature": "t=1767312000,v1=76cf867501f33b2a27b35536ea625d97e6ea7cbf457e0a571375516687b94e0b",
+        "x-magick-delivery-id": "evt_fake_000001"
+      },
+      "secret": "whsec_00112233445566778899aabbccddeeff00112233445566778899aabbccddeeff",
+      "now": "2026-01-02T00:00:00.000Z"
+    }
+  },
+  "server": [],
+  "expect": {
+    "result": {
+      "id": "evt_fake_000001",
+      "type": "automation_run.finished",
+      "version": 1,
+      "occurred_at": "2026-01-02T00:00:00.000Z",
+      "account_id": "acc_fake_0001",
+      "idempotency_key": "run_42",
+      "data": {
+        "id": "b0000000-0000-4000-8000-000000000001",
+        "automation_id": "a0000000-0000-4000-8000-000001000001",
+        "status": "succeeded",
+        "error": null,
+        "finished_at": "2026-01-02T00:00:00.000Z",
+        "event_name": "call.finished",
+        "steps": [
+          {
+            "index": 0,
+            "step_id": "s_whatsapp",
+            "kind": "send",
+            "channel": "whatsapp_personal",
+            "status": "failed",
+            "error_code": "sender_quarantined",
+            "blank": null,
+            "connection_name": "Sales phone",
+            "template_name": null,
+            "attempts": 2
+          },
+          {
+            "index": 3,
+            "step_id": "s_email",
+            "kind": "send",
+            "channel": "email",
+            "status": "failed",
+            "error_code": "unfilled_blank",
+            "blank": "customer_email",
+            "connection_name": "Billing",
+            "template_name": "Payment link"
+          },
+          {
+            "index": 4,
+            "step_id": "s_hook",
+            "kind": "webhook",
+            "channel": null,
+            "status": "skipped",
+            "error_code": null,
+            "blank": null,
+            "connection_name": null,
+            "template_name": null
+          }
+        ],
+        "waiting_until": null
+      }
+    }
+  },
+  "expect_attempts": 0
+}

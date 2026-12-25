@@ -197,7 +197,7 @@ export interface paths {
         };
         /**
          * Get one automation
-         * @description One of the account's external.event automations. Another account's id, or another trigger's, is 404. Scope: automations.read.
+         * @description One of the account's external.event automations, with the details it reads (inputs), its steps, and whether its senders and templates are in order (ready, problems). Another account's id, or another trigger's, is 404. Scope: automations.read.
          */
         get: operations["getAutomation"];
         put?: never;
@@ -452,7 +452,7 @@ export interface components {
             account_id: string;
             /** @description message.*: the Idempotency-Key the message was sent with (POST /messages). automation_run.finished: the Idempotency-Key the run was started with. Null for a message sent before events existed. */
             idempotency_key: string | null;
-            /** @description message.*: the Message (as GET /messages/{id} returns it) plus message_id (= id). automation_run.finished: { id, automation_id, status (succeeded | failed | cancelled), error (code, message; null when succeeded), finished_at, event_name }. */
+            /** @description message.*: the Message (as GET /messages/{id} returns it) plus message_id (= id). automation_run.finished: { id, automation_id, status (succeeded | failed | cancelled), error (code, message; null when succeeded), finished_at, event_name, steps and waiting_until (as GET /automation-runs/{id} served them when the run finished; read the run again for a message that failed later) }. */
             data: {
                 [key: string]: unknown;
             };
@@ -477,7 +477,7 @@ export interface components {
             status: "active" | "paused" | "draft";
             /** @description The event names the automation listens for; null: any name (an automation saved with an empty list is served as null). A run with another name is recorded and does nothing. */
             event_names: string[] | null;
-            /** @description An example of a run's body without its event name ({ variables?, data? }), set by the automation's author. */
+            /** @description An example of a run's body without its event name ({ variables?, data? }), set by the automation's author. For source agency_call it is built from inputs. */
             sample_payload: {
                 /** @description Example variables: the names the automation reads as variables.<name>. */
                 variables?: {
@@ -490,6 +490,19 @@ export interface components {
             } | null;
             /** @description ISO 8601, UTC. */
             updated_at: string;
+            /**
+             * @description agency_call: made to run after a Magick Agency call. custom: any other. Set when the automation is created, never changed.
+             * @enum {string}
+             */
+            source?: "agency_call" | "custom";
+            /** @description Every detail the automation reads, in the order it first reads them. GET /automations/{id} only. */
+            inputs?: components["schemas"]["AutomationInput"][];
+            /** @description Every step, branch routes included, in walk order. GET /automations/{id} only. */
+            steps?: components["schemas"]["AutomationStep"][];
+            /** @description True: nothing is wrong with its senders and templates. False: see problems. Null: it could not be checked just now. Independent of status: a paused automation can be ready. GET /automations/{id} only. */
+            ready?: boolean | null;
+            /** @description What to put right; empty when ready is true or null. GET /automations/{id} only. */
+            problems?: components["schemas"]["AutomationProblem"][];
         };
         /** @description A page of automations. */
         AutomationPage: {
@@ -521,6 +534,10 @@ export interface components {
             created_at: string;
             /** @description ISO 8601, UTC; null until it happens. */
             finished_at: string | null;
+            /** @description One entry per send or webhook step of the automation as it was when the run started. Read live: a message the provider reports as failed later turns its step to failed. */
+            steps?: components["schemas"]["AutomationRunStep"][];
+            /** @description ISO 8601, UTC: when the current wait ends; null when the run is not waiting. */
+            waiting_until?: string | null;
         };
         RunAutomationRequest: {
             /** @description Your name for what happened, e.g. call.outcome: letters, digits and . _ : -, 1 to 128 characters. */
@@ -644,6 +661,110 @@ export interface components {
          * @enum {string}
          */
         EventType: "message.sent" | "message.delivered" | "message.read" | "message.failed" | "automation_run.finished";
+        /** @description One detail the automation reads as variables.<name>. */
+        AutomationInput: {
+            /** @description Send it in variables under this name when you start a run. */
+            name: string;
+            /** @description A name for people: "Customer's name" for customer_name, else the name itself. */
+            label: string;
+            /** @description The index of every step that reads it; empty when only the automation's own conditions do. */
+            steps: number[];
+        };
+        /** @description One step of an automation, in walk order. A message's text and a webhook's address, headers and body are never served. */
+        AutomationStep: {
+            /** @description Position in this list, from 0. */
+            index: number;
+            /** @description The step's own id; null on a step saved before steps had ids. */
+            step_id: string | null;
+            /**
+             * @description send: a message. wait: a pause. branch: a choice of route. webhook: a call to another system.
+             * @enum {string}
+             */
+            kind: "send" | "wait" | "branch" | "webhook";
+            /** @description 0 on the main route, one more inside each branch route. */
+            depth: number;
+            /** @description A branch's own name, when its author gave it one. */
+            label: string | null;
+            /** @description The branch route this step sits in (the nearest); id "otherwise" for the route taken when none matches. Null on the main route. */
+            arm: {
+                id: string;
+                label: string | null;
+            } | null;
+            /** @description True when the step has its own condition, so it may be skipped. */
+            conditional: boolean;
+            /**
+             * @description What a send step sends on; null on every other kind.
+             * @enum {string|null}
+             */
+            channel: "whatsapp" | "whatsapp_personal" | "email" | "telegram" | null;
+            /** @description The sender of a send step; null on every other kind. */
+            connection: {
+                id: string;
+                /** @description Empty when the sender is missing or could not be read. */
+                name: string;
+                /** @description The sending number, or the from-address of an email sender. */
+                address: string | null;
+                /**
+                 * @description active: it can send now. inactive: it cannot (a personal number that is logged out, an email domain that is not verified). missing: deleted, or not in this account. unknown: it could not be checked just now.
+                 * @enum {string}
+                 */
+                status: "active" | "inactive" | "missing" | "unknown";
+            } | null;
+            /** @description The template a send step uses; null when it uses none. */
+            template: {
+                name: string;
+                /**
+                 * @description An email template has no approval: approved when it exists. missing: deleted. unknown: it could not be checked just now.
+                 * @enum {string}
+                 */
+                status: "approved" | "pending" | "rejected" | "disabled" | "draft" | "missing" | "unknown";
+            } | null;
+            /** @description How long a wait step waits; null on every other kind. */
+            wait_seconds: number | null;
+            /** @description The names of the variables this step reads. */
+            reads: string[];
+        };
+        /** @description One thing to put right before the automation can send. */
+        AutomationProblem: {
+            /** @description The index of the step. */
+            step: number;
+            /**
+             * @description Why the step cannot send as saved. New codes may be added: a client treats one it does not know as a general problem.
+             * @enum {string}
+             */
+            code: "connection_inactive" | "connection_missing" | "template_missing" | "template_not_approved" | "capability_disabled" | "unfilled_blank";
+            /** @description On unfilled_blank: the template blank the step gives no value for. */
+            blank?: string;
+        };
+        /** @description What became of one send or webhook step of a run. */
+        AutomationRunStep: {
+            /** @description The same index as in Automation.steps of the version the run used (an automation edited since may list its steps differently). */
+            index: number;
+            /** @description The step's own id; null on a step saved before steps had ids. */
+            step_id: string | null;
+            /** @enum {string} */
+            kind: "send" | "webhook";
+            /**
+             * @description Null on a webhook step.
+             * @enum {string|null}
+             */
+            channel: "whatsapp" | "whatsapp_personal" | "email" | "telegram" | null;
+            /**
+             * @description pending: not reached yet. waiting: the run is paused at a wait just before this step. sent: handed over. failed: see error_code. skipped: its own condition was false, its branch route was not taken, or the run ended before it.
+             * @enum {string}
+             */
+            status: "pending" | "waiting" | "sent" | "failed" | "skipped";
+            /**
+             * @description Set when status is failed, otherwise null. New codes may be added: a client treats one it does not know as step_failed.
+             * @enum {string|null}
+             */
+            error_code: "connection_inactive" | "connection_missing" | "template_missing" | "template_not_approved" | "recipient_missing" | "recipient_invalid" | "unfilled_blank" | "insufficient_credits" | "capability_disabled" | "provider_rejected" | "delivery_failed" | "step_failed" | null;
+            /** @description On unfilled_blank: the variable that had no value, else the name or position of the template blank. */
+            blank: string | null;
+            /** @description The sender's name when the run was read; null when it is deleted or could not be read. */
+            connection_name: string | null;
+            template_name: string | null;
+        };
         /** @description The 422 envelope of POST /messages. */
         SendMessageValidationError: {
             error: {

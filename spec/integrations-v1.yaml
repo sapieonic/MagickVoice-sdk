@@ -547,7 +547,7 @@ components:
         data:
           type: object
           additionalProperties: {}
-          description: "message.*: the Message (as GET /messages/{id} returns it) plus message_id (= id). automation_run.finished: { id, automation_id, status (succeeded | failed | cancelled), error (code, message; null when succeeded), finished_at, event_name }."
+          description: "message.*: the Message (as GET /messages/{id} returns it) plus message_id (= id). automation_run.finished: { id, automation_id, status (succeeded | failed | cancelled), error (code, message; null when succeeded), finished_at, event_name, steps and waiting_until (as GET /automation-runs/{id} served them when the run finished; read the run again for a message that failed later) }."
       required:
         - id
         - type
@@ -613,10 +613,36 @@ components:
               type: object
               additionalProperties: {}
               description: An example data object, read as event.data.
-          description: An example of a run's body without its event name ({ variables?, data? }), set by the automation's author.
+          description: An example of a run's body without its event name ({ variables?, data? }), set by the automation's author. For source agency_call it is built from inputs.
         updated_at:
           type: string
           description: ISO 8601, UTC.
+        source:
+          type: string
+          enum:
+            - agency_call
+            - custom
+          description: "agency_call: made to run after a Magick Agency call. custom: any other. Set when the automation is created, never changed."
+        inputs:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomationInput"
+          description: Every detail the automation reads, in the order it first reads them. GET /automations/{id} only.
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomationStep"
+          description: Every step, branch routes included, in walk order. GET /automations/{id} only.
+        ready:
+          type:
+            - boolean
+            - "null"
+          description: "True: nothing is wrong with its senders and templates. False: see problems. Null: it could not be checked just now. Independent of status: a paused automation can be ready. GET /automations/{id} only."
+        problems:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomationProblem"
+          description: What to put right; empty when ready is true or null. GET /automations/{id} only.
       required:
         - id
         - name
@@ -692,6 +718,16 @@ components:
             - string
             - "null"
           description: ISO 8601, UTC; null until it happens.
+        steps:
+          type: array
+          items:
+            $ref: "#/components/schemas/AutomationRunStep"
+          description: "One entry per send or webhook step of the automation as it was when the run started. Read live: a message the provider reports as failed later turns its step to failed."
+        waiting_until:
+          type:
+            - string
+            - "null"
+          description: "ISO 8601, UTC: when the current wait ends; null when the run is not waiting."
       required:
         - id
         - automation_id
@@ -976,6 +1012,264 @@ components:
         - message.failed
         - automation_run.finished
       description: "The event types v1 emits. New types may be added: a client ignores a type it does not know."
+    AutomationInput:
+      type: object
+      properties:
+        name:
+          type: string
+          description: Send it in variables under this name when you start a run.
+        label:
+          type: string
+          description: "A name for people: \"Customer's name\" for customer_name, else the name itself."
+        steps:
+          type: array
+          items:
+            type: integer
+            minimum: 0
+          description: The index of every step that reads it; empty when only the automation's own conditions do.
+      required:
+        - name
+        - label
+        - steps
+      description: One detail the automation reads as variables.<name>.
+    AutomationStep:
+      type: object
+      properties:
+        index:
+          type: integer
+          minimum: 0
+          description: Position in this list, from 0.
+        step_id:
+          type:
+            - string
+            - "null"
+          description: The step's own id; null on a step saved before steps had ids.
+        kind:
+          type: string
+          enum:
+            - send
+            - wait
+            - branch
+            - webhook
+          description: "send: a message. wait: a pause. branch: a choice of route. webhook: a call to another system."
+        depth:
+          type: integer
+          minimum: 0
+          description: 0 on the main route, one more inside each branch route.
+        label:
+          type:
+            - string
+            - "null"
+          description: A branch's own name, when its author gave it one.
+        arm:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            label:
+              type:
+                - string
+                - "null"
+          required:
+            - id
+            - label
+          description: The branch route this step sits in (the nearest); id "otherwise" for the route taken when none matches. Null on the main route.
+        conditional:
+          type: boolean
+          description: True when the step has its own condition, so it may be skipped.
+        channel:
+          type:
+            - string
+            - "null"
+          enum:
+            - whatsapp
+            - whatsapp_personal
+            - email
+            - telegram
+            - null
+          description: What a send step sends on; null on every other kind.
+        connection:
+          type:
+            - object
+            - "null"
+          properties:
+            id:
+              type: string
+            name:
+              type: string
+              description: Empty when the sender is missing or could not be read.
+            address:
+              type:
+                - string
+                - "null"
+              description: The sending number, or the from-address of an email sender.
+            status:
+              type: string
+              enum:
+                - active
+                - inactive
+                - missing
+                - unknown
+              description: "active: it can send now. inactive: it cannot (a personal number that is logged out, an email domain that is not verified). missing: deleted, or not in this account. unknown: it could not be checked just now."
+          required:
+            - id
+            - name
+            - address
+            - status
+          description: The sender of a send step; null on every other kind.
+        template:
+          type:
+            - object
+            - "null"
+          properties:
+            name:
+              type: string
+            status:
+              type: string
+              enum:
+                - approved
+                - pending
+                - rejected
+                - disabled
+                - draft
+                - missing
+                - unknown
+              description: "An email template has no approval: approved when it exists. missing: deleted. unknown: it could not be checked just now."
+          required:
+            - name
+            - status
+          description: The template a send step uses; null when it uses none.
+        wait_seconds:
+          type:
+            - integer
+            - "null"
+          description: How long a wait step waits; null on every other kind.
+        reads:
+          type: array
+          items:
+            type: string
+          description: The names of the variables this step reads.
+      required:
+        - index
+        - step_id
+        - kind
+        - depth
+        - label
+        - arm
+        - conditional
+        - channel
+        - connection
+        - template
+        - wait_seconds
+        - reads
+      description: One step of an automation, in walk order. A message's text and a webhook's address, headers and body are never served.
+    AutomationProblem:
+      type: object
+      properties:
+        step:
+          type: integer
+          minimum: 0
+          description: The index of the step.
+        code:
+          type: string
+          enum:
+            - connection_inactive
+            - connection_missing
+            - template_missing
+            - template_not_approved
+            - capability_disabled
+            - unfilled_blank
+          description: "Why the step cannot send as saved. New codes may be added: a client treats one it does not know as a general problem."
+        blank:
+          type: string
+          description: "On unfilled_blank: the template blank the step gives no value for."
+      required:
+        - step
+        - code
+      description: One thing to put right before the automation can send.
+    AutomationRunStep:
+      type: object
+      properties:
+        index:
+          type: integer
+          minimum: 0
+          description: The same index as in Automation.steps of the version the run used (an automation edited since may list its steps differently).
+        step_id:
+          type:
+            - string
+            - "null"
+          description: The step's own id; null on a step saved before steps had ids.
+        kind:
+          type: string
+          enum:
+            - send
+            - webhook
+        channel:
+          type:
+            - string
+            - "null"
+          enum:
+            - whatsapp
+            - whatsapp_personal
+            - email
+            - telegram
+            - null
+          description: Null on a webhook step.
+        status:
+          type: string
+          enum:
+            - pending
+            - waiting
+            - sent
+            - failed
+            - skipped
+          description: "pending: not reached yet. waiting: the run is paused at a wait just before this step. sent: handed over. failed: see error_code. skipped: its own condition was false, its branch route was not taken, or the run ended before it."
+        error_code:
+          type:
+            - string
+            - "null"
+          enum:
+            - connection_inactive
+            - connection_missing
+            - template_missing
+            - template_not_approved
+            - recipient_missing
+            - recipient_invalid
+            - unfilled_blank
+            - insufficient_credits
+            - capability_disabled
+            - provider_rejected
+            - delivery_failed
+            - step_failed
+            - null
+          description: "Set when status is failed, otherwise null. New codes may be added: a client treats one it does not know as step_failed."
+        blank:
+          type:
+            - string
+            - "null"
+          description: "On unfilled_blank: the variable that had no value, else the name or position of the template blank."
+        connection_name:
+          type:
+            - string
+            - "null"
+          description: The sender's name when the run was read; null when it is deleted or could not be read.
+        template_name:
+          type:
+            - string
+            - "null"
+      required:
+        - index
+        - step_id
+        - kind
+        - channel
+        - status
+        - error_code
+        - blank
+        - connection_name
+        - template_name
+      description: What became of one send or webhook step of a run.
     SendMessageValidationError:
       type: object
       properties:
@@ -1434,7 +1728,7 @@ paths:
     get:
       operationId: getAutomation
       summary: Get one automation
-      description: "One of the account's external.event automations. Another account's id, or another trigger's, is 404. Scope: automations.read."
+      description: "One of the account's external.event automations, with the details it reads (inputs), its steps, and whether its senders and templates are in order (ready, problems). Another account's id, or another trigger's, is 404. Scope: automations.read."
       security:
         - integrationKey: []
       parameters:

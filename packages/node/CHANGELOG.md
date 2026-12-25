@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.0](https://github.com/sapieonic/MagickVoice-sdk/compare/node-v0.3.0...node-v0.4.0) (2026-12-25)
+
+
+### Features
+
+* **node:** what an automation does, and what became of each step of a run ([#8](https://github.com/sapieonic/MagickVoice-sdk/issues/8)) ([4057b90](https://github.com/sapieonic/MagickVoice-sdk/commit/4057b9097f6372875e403b69b52d584935084818))
+
 ## [0.3.0](https://github.com/sapieonic/MagickVoice-sdk/compare/node-v0.2.0...node-v0.3.0) (2026-12-24)
 
 

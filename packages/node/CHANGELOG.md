@@ -1,5 +1,12 @@
 # Changelog
 
+## [0.4.1](https://github.com/sapieonic/MagickVoice-sdk/compare/node-v0.4.0...node-v0.4.1) (2026-12-26)
+
+
+### Bug Fixes
+
+* **node:** default to the production API host, https://appi.magickvoice.com ([#10](https://github.com/sapieonic/MagickVoice-sdk/issues/10)) ([28e0282](https://github.com/sapieonic/MagickVoice-sdk/commit/28e0282147444b1dcfde312eaa5f9dde16de79db))
+
 ## [0.4.0](https://github.com/sapieonic/MagickVoice-sdk/compare/node-v0.3.0...node-v0.4.0) (2026-12-25)
 
 

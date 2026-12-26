@@ -7,7 +7,7 @@ info:
   version: 1.0.0
   description: The API an integration key calls. Tenant and account come from the key; there are no tenant or account headers. Every error is the ErrorEnvelope with a code from the closed ErrorCode list; Core errors are never passed through. Lists are cursor-paginated (Page). Additive changes only inside v1.
 servers:
-  - url: https://api.magickvoice.com
+  - url: https://appi.magickvoice.com
 security:
   - integrationKey: []
 components:

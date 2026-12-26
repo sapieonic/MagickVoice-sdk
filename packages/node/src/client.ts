@@ -17,7 +17,7 @@ import { abortableSleep, parseRetryAfter, retryDelayMs } from './retry.js';
 import type { Me, RequestOptions, WithRequestId } from './types.js';
 import { VERSION } from './version.js';
 
-export const DEFAULT_BASE_URL = 'https://api.magickvoice.com';
+export const DEFAULT_BASE_URL = 'https://appi.magickvoice.com';
 export const DEFAULT_TIMEOUT_MS = 30_000;
 export const DEFAULT_MAX_RETRIES = 2;
 /** Upper bound on `maxRetries`, to keep a typo from retrying forever. */
@@ -27,7 +27,7 @@ const LIVE_KEY = /^mvk_live_[0-9a-f]{40}$/;
 const IDEMPOTENCY_KEY = /^[\x20-\x7e]{1,255}$/;
 
 export interface ClientOptions {
-  /** Default `https://api.magickvoice.com`. */
+  /** Default `https://appi.magickvoice.com`. */
   baseUrl?: string;
   /** Per-attempt timeout in milliseconds. Default 30000. */
   timeoutMs?: number;

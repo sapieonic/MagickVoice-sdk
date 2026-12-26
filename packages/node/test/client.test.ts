@@ -24,7 +24,7 @@ describe('construction', () => {
   it('accepts a live key and applies the defaults', () => {
     const mv = new MagickVoice(KEY);
     expect(mv.baseUrl).toBe(DEFAULT_BASE_URL);
-    expect(mv.baseUrl).toBe('https://api.magickvoice.com');
+    expect(mv.baseUrl).toBe('https://appi.magickvoice.com');
     expect(mv.timeoutMs).toBe(30_000);
     expect(mv.maxRetries).toBe(2);
   });
